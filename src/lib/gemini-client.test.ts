@@ -36,18 +36,18 @@ describe("getConfiguredGeminiApiKeys", () => {
 
   it("membaca konfigurasi OpenAI-compatible fallback (9Router) dengan benar", () => {
     const cfg = getOpenAiFallbackConfig({
-      OPENAI_FALLBACK_BASE_URL: "http://13.212.97.183:20128/v1/",
+      OPENAI_FALLBACK_BASE_URL: "https://router.bogani.biz.id/v1/",
       OPENAI_FALLBACK_API_KEY: "sk-test-router-key",
       OPENAI_FALLBACK_MODELS: "model-a, model-b",
     });
     expect(cfg).toEqual({
-      baseUrl: "http://13.212.97.183:20128/v1",
+      baseUrl: "https://router.bogani.biz.id/v1",
       apiKey: "sk-test-router-key",
       models: ["model-a", "model-b"],
     });
     expect(
       hasAnyAiProviderConfigured({
-        OPENAI_FALLBACK_BASE_URL: "http://13.212.97.183:20128/v1",
+        OPENAI_FALLBACK_BASE_URL: "https://router.bogani.biz.id/v1",
         OPENAI_FALLBACK_API_KEY: "sk-test-router-key",
       })
     ).toBe(true);
@@ -170,7 +170,7 @@ describe("callGeminiJsonArray failover", () => {
       models: ["gemini-test"],
       env: {
         GEMINI_API_KEY: "key-limit",
-        OPENAI_FALLBACK_BASE_URL: "http://13.212.97.183:20128/v1",
+        OPENAI_FALLBACK_BASE_URL: "https://router.bogani.biz.id/v1",
         OPENAI_FALLBACK_API_KEY: "sk-router-secret-1234567890",
         OPENAI_FALLBACK_MODELS: "cf/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
       },
@@ -204,7 +204,7 @@ describe("callGeminiJsonArray failover", () => {
       models: ["m1", "m2"],
       env: {
         GEMINI_API_KEY: "key-a",
-        OPENAI_FALLBACK_BASE_URL: "http://13.212.97.183:20128/v1",
+        OPENAI_FALLBACK_BASE_URL: "https://router.bogani.biz.id/v1",
         OPENAI_FALLBACK_API_KEY: "sk-secretRouterKey1234567890",
       },
       fetchImpl: mockFetch,
