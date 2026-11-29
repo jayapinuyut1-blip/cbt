@@ -10,7 +10,7 @@ import {
 } from "@/lib/rate-limit";
 import {
   callGeminiJsonArray,
-  getConfiguredGeminiApiKeys,
+  hasAnyAiProviderConfigured,
 } from "@/lib/gemini-client";
 
 export const maxDuration = 60;
@@ -141,7 +141,7 @@ export async function POST(request: Request) {
       }
     }
 
-    if (getConfiguredGeminiApiKeys().length === 0) {
+    if (!hasAnyAiProviderConfigured()) {
       return NextResponse.json(
         {
           error:

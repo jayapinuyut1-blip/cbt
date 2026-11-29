@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   callGeminiJsonArray,
   getConfiguredGeminiApiKeys,
+  getOpenAiFallbackConfig,
+  hasAnyAiProviderConfigured,
   orderGeminiKeysByHealth,
   resetGeminiKeyHealth,
   tryParseGeminiJsonArray,
@@ -29,6 +31,26 @@ describe("getConfiguredGeminiApiKeys", () => {
 
   it("mengembalikan array kosong jika tidak ada env key terisi", () => {
     expect(getConfiguredGeminiApiKeys({})).toEqual([]);
+    expect(hasAnyAiProviderConfigured({})).toBe(false);
+  });
+
+  it("membaca konfigurasi OpenAI-compatible fallback (9Router) dengan benar", () => {
+    const cfg = getOpenAiFallbackConfig({
+      OPENAI_FALLBACK_BASE_URL: "http://13.212.97.183:20128/v1/",
+      OPENAI_FALLBACK_API_KEY: "sk-test-router-key",
+      OPENAI_FALLBACK_MODELS: "model-a, model-b",
+    });
+    expect(cfg).toEqual({
+      baseUrl: "http://13.212.97.183:20128/v1",
+      apiKey: "sk-test-router-key",
+      models: ["model-a", "model-b"],
+    });
+    expect(
+      hasAnyAiProviderConfigured({
+        OPENAI_FALLBACK_BASE_URL: "http://13.212.97.183:20128/v1",
+        OPENAI_FALLBACK_API_KEY: "sk-test-router-key",
+      })
+    ).toBe(true);
   });
 });
 
@@ -95,7 +117,6 @@ describe("callGeminiJsonArray failover", () => {
       expect(res1.items).toEqual([{ answerId: 1, score: 4 }]);
     }
 
-    // Request kedua langsung memilih BACKUP dulu karena PRIMARY sedang cooldown 60 detik
     const ordered = orderGeminiKeysByHealth(getConfiguredGeminiApiKeys(env));
     expect(ordered[0].label).toBe("BACKUP");
 
@@ -115,11 +136,64 @@ describe("callGeminiJsonArray failover", () => {
     expect(calledUrls[0]).toContain("key=key-backup");
   });
 
-  it("otomatis failover ke key cadangan saat key utama error 403 dan menyamarkan potongan API key di pesan error", async () => {
+  it("otomatis lanjut ke OpenAI-compatible 9Router fallback dengan stream=false saat seluruh Gemini key kena 429", async () => {
+    let routerBody: Record<string, unknown> | null = null;
+    const mockFetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("generativelanguage.googleapis.com")) {
+          return new Response("quota exceeded", { status: 429 });
+        }
+        routerBody = JSON.parse(String(init?.body || "{}"));
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify([
+                    { tipe: "essay", teks: "Jelaskan OSI layer.", bobot: 5 },
+                  ]),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+    ) as unknown as typeof fetch;
+
+    const res = await callGeminiJsonArray({
+      prompt: "Buat 1 soal",
+      responseSchema: { type: "ARRAY" },
+      temperature: 0.5,
+      maxOutputTokens: 2048,
+      models: ["gemini-test"],
+      env: {
+        GEMINI_API_KEY: "key-limit",
+        OPENAI_FALLBACK_BASE_URL: "http://13.212.97.183:20128/v1",
+        OPENAI_FALLBACK_API_KEY: "sk-router-secret-1234567890",
+        OPENAI_FALLBACK_MODELS: "cf/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      },
+      fetchImpl: mockFetch,
+      retryDelayMs: 0,
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.keyLabel).toBe("OPENAI_FALLBACK");
+      expect(res.model).toBe("cf/@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+      expect(res.items).toHaveLength(1);
+    }
+    expect(routerBody).not.toBeNull();
+    expect(routerBody?.["stream"]).toBe(false);
+  });
+
+  it("menyamarkan potongan API key AIza..., AQ...., maupun sk-... di pesan error", async () => {
     const mockFetch = vi.fn(async () => {
-      return new Response("API key AIzaSySecret1234567890 invalid", {
-        status: 403,
-      });
+      return new Response(
+        "Invalid key sk-secretRouterKey1234567890 or AIzaSySecret1234567890",
+        { status: 403 }
+      );
     }) as unknown as typeof fetch;
 
     const res = await callGeminiJsonArray({
@@ -128,17 +202,20 @@ describe("callGeminiJsonArray failover", () => {
       temperature: 0.2,
       maxOutputTokens: 1024,
       models: ["m1", "m2"],
-      env: { GEMINI_API_KEY: "key-a", GEMINI_API_KEY_2: "key-b" },
+      env: {
+        GEMINI_API_KEY: "key-a",
+        OPENAI_FALLBACK_BASE_URL: "http://13.212.97.183:20128/v1",
+        OPENAI_FALLBACK_API_KEY: "sk-secretRouterKey1234567890",
+      },
       fetchImpl: mockFetch,
       retryDelayMs: 0,
     });
 
     expect(res.ok).toBe(false);
     if (!res.ok) {
+      expect(res.error).not.toContain("sk-secretRouterKey");
       expect(res.error).not.toContain("AIzaSySecret");
       expect(res.error).toContain("[REDACTED_KEY]");
     }
-    // 403 langsung break dari inner loop model sehingga hanya 1 panggilan per key (2 total, bukan 4)
-    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });

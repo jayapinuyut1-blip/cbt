@@ -1,6 +1,7 @@
 /**
- * Client server-side bersama untuk panggilan Gemini API (Buat Soal AI & Koreksi Essay AI).
- * Mendukung multi-key backup otomatis via Environment Variables + cooldown pintar saat kena limit 429/403.
+ * Client server-side bersama untuk panggilan AI (Buat Soal AI & Koreksi Essay AI).
+ * Lapis 1: Multi-key Gemini API (PRIMARY -> BACKUP -> KEY_N -> POOL) dengan cooldown pintar.
+ * Lapis 2: Fallback otomatis ke endpoint OpenAI-compatible (mis. 9Router di VPS pribadi).
  */
 
 export const DEFAULT_GEMINI_MODELS = [
@@ -10,9 +11,21 @@ export const DEFAULT_GEMINI_MODELS = [
   "gemini-3.8-flash",
 ] as const;
 
+export const DEFAULT_OPENAI_FALLBACK_MODELS = [
+  "cf/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  "nvidia",
+  "free-fallback",
+] as const;
+
 export interface GeminiKeyEntry {
   label: string;
   key: string;
+}
+
+export interface OpenAiFallbackConfig {
+  baseUrl: string;
+  apiKey: string;
+  models: string[];
 }
 
 export interface GeminiJsonCallOptions {
@@ -46,7 +59,6 @@ export type GeminiJsonCallResult =
 const COOLDOWN_RATE_LIMIT_MS = 60_000;
 const COOLDOWN_AUTH_ERROR_MS = 300_000;
 
-// Menyimpan timestamp expiry cooldown per API key (di-key berdasarkan hash/value di memori server)
 const keyCooldownUntil = new Map<string, number>();
 
 // Antrian FIFO concurrency server-side bersama untuk seluruh endpoint AI
@@ -77,11 +89,7 @@ export function resetGeminiKeyHealth() {
 }
 
 /**
- * Membaca seluruh Gemini API key dari environment variables secara terurut & tanpa duplikat:
- * 1. GEMINI_API_KEY (utama)
- * 2. GEMINI_API_KEY_BACKUP (cadangan 1)
- * 3. GEMINI_API_KEY_1 .. GEMINI_API_KEY_10 (cadangan bernomor)
- * 4. GEMINI_API_KEYS (daftar dipisah koma / baris baru / titik koma)
+ * Membaca seluruh Gemini API key dari environment variables secara terurut & tanpa duplikat.
  */
 export function getConfiguredGeminiApiKeys(
   env: Record<string, string | undefined> = process.env
@@ -99,7 +107,6 @@ export function getConfiguredGeminiApiKeys(
   pushKey(env.GEMINI_API_KEY, "PRIMARY");
   pushKey(env.GEMINI_API_KEY_BACKUP, "BACKUP");
 
-  // Kumpulkan variabel bernomor GEMINI_API_KEY_1, GEMINI_API_KEY_2, dst. secara urut numerik
   const numberedKeys = Object.keys(env)
     .map((name) => {
       const m = /^GEMINI_API_KEY_(\d+)$/.exec(name);
@@ -112,7 +119,6 @@ export function getConfiguredGeminiApiKeys(
     pushKey(env[item.name], `KEY_${item.num}`);
   }
 
-  // Kumpulkan daftar dipisah koma/titik-koma/baris baru di GEMINI_API_KEYS
   const poolRaw = (env.GEMINI_API_KEYS || "").trim();
   if (poolRaw) {
     const parts = poolRaw
@@ -126,8 +132,43 @@ export function getConfiguredGeminiApiKeys(
 }
 
 /**
- * Mengurutkan API key: key yang sehat (tidak dalam cooldown) di depan,
- * key yang sedang cooldown tetap ditaruh di belakang sebagai cadangan terakhir.
+ * Membaca konfigurasi fallback endpoint OpenAI-compatible (mis. 9Router di VPS).
+ */
+export function getOpenAiFallbackConfig(
+  env: Record<string, string | undefined> = process.env
+): OpenAiFallbackConfig | null {
+  const baseUrl = (env.OPENAI_FALLBACK_BASE_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+  const apiKey = (env.OPENAI_FALLBACK_API_KEY || "").trim();
+  if (!baseUrl || !apiKey) return null;
+
+  const rawModels = (env.OPENAI_FALLBACK_MODELS || "").trim();
+  const models = rawModels
+    ? rawModels
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [...DEFAULT_OPENAI_FALLBACK_MODELS];
+
+  return {
+    baseUrl,
+    apiKey,
+    models: models.length > 0 ? models : [...DEFAULT_OPENAI_FALLBACK_MODELS],
+  };
+}
+
+export function hasAnyAiProviderConfigured(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return (
+    getConfiguredGeminiApiKeys(env).length > 0 ||
+    getOpenAiFallbackConfig(env) !== null
+  );
+}
+
+/**
+ * Mengurutkan API key: key yang sehat di depan, key yang sedang cooldown di belakang.
  */
 export function orderGeminiKeysByHealth(
   keys: GeminiKeyEntry[],
@@ -188,15 +229,16 @@ export function tryParseGeminiJsonArray(
 }
 
 function sanitizeErrorSnippet(raw: string): string {
-  // Pastikan tidak pernah membocorkan potongan API key (format AIza... atau AQ....) di pesan error
   return raw
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[REDACTED_KEY]")
     .replace(/AQ\.[0-9A-Za-z._-]{10,}/g, "[REDACTED_KEY]")
+    .replace(/sk-[0-9A-Za-z_-]{10,}/g, "[REDACTED_KEY]")
     .slice(0, 160);
 }
 
 /**
- * Memanggil Gemini API dengan failover otomatis antar-key backup dan antar-model.
+ * Memanggil Gemini API dengan failover antar-key backup, lalu otomatis lanjut ke
+ * fallback OpenAI-compatible (9Router VPS) apabila seluruh key Gemini gagal/kosong.
  */
 export async function callGeminiJsonArray(
   options: GeminiJsonCallOptions
@@ -214,30 +256,35 @@ export async function callGeminiJsonArray(
   } = options;
 
   const configuredKeys = getConfiguredGeminiApiKeys(env);
-  if (configuredKeys.length === 0) {
+  const openAiFallback = getOpenAiFallbackConfig(env);
+  const totalProviders = configuredKeys.length + (openAiFallback ? 1 : 0);
+
+  if (totalProviders === 0) {
     return {
       ok: false,
       status: 400,
       keysAvailable: 0,
       error:
-        "GEMINI_API_KEY belum disetel di server (.env.local / Vercel). Gunakan opsi 'Mode Prompt Gratis' atau hubungi Admin.",
+        "GEMINI_API_KEY (atau OPENAI_FALLBACK_BASE_URL) belum disetel di server. Gunakan opsi 'Mode Prompt Gratis' atau hubungi Admin.",
     };
   }
 
   const orderedKeys = orderGeminiKeysByHealth(configuredKeys);
-  const maxConcurrent = Math.min(4, Math.max(2, orderedKeys.length));
+  const maxConcurrent = Math.min(4, Math.max(2, totalProviders));
 
   await acquireAiSlot(maxConcurrent);
 
-  let lastError = "Gagal menghubungi Gemini API.";
+  let lastError = "Gagal menghubungi penyedia AI.";
   let parsedArray: unknown[] | null = null;
   let successModel = "";
   let successKeyLabel = "";
 
   try {
+    // Lapis 1: Coba seluruh key Gemini yang tersedia
     for (let keyIdx = 0; keyIdx < orderedKeys.length; keyIdx++) {
       const keyEntry = orderedKeys[keyIdx];
-      const hasRemainingKey = keyIdx < orderedKeys.length - 1;
+      const hasRemainingProvider =
+        keyIdx < orderedKeys.length - 1 || Boolean(openAiFallback);
 
       for (const model of models) {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
@@ -271,7 +318,6 @@ export async function callGeminiJsonArray(
           lastError = `Gemini (${model}, ${keyEntry.label}) error ${resp.status}: ${sanitizeErrorSnippet(errText)}`;
 
           if (resp.status === 401 || resp.status === 403) {
-            // Key tidak valid / diblokir: cooldown lama dan langsung lompat ke key cadangan berikutnya
             keyCooldownUntil.set(
               keyEntry.key,
               Date.now() + COOLDOWN_AUTH_ERROR_MS
@@ -280,13 +326,11 @@ export async function callGeminiJsonArray(
           }
 
           if (resp.status === 429) {
-            // Kuota key habis: tandai cooldown sementara
             keyCooldownUntil.set(
               keyEntry.key,
               Date.now() + COOLDOWN_RATE_LIMIT_MS
             );
-            if (hasRemainingKey) {
-              // Langsung pindah ke key cadangan agar cepat tanpa menunda di key yang limit
+            if (hasRemainingProvider) {
               break;
             }
             if (retryDelayMs > 0) {
@@ -331,6 +375,76 @@ export async function callGeminiJsonArray(
 
       if (parsedArray) break;
     }
+
+    // Lapis 2: Fallback ke endpoint OpenAI-compatible (mis. 9Router di VPS)
+    if (!parsedArray && openAiFallback) {
+      const schemaInstruction = `\n\nPENTING: Kembalikan HANYA JSON array murni tanpa teks pengantar dan tanpa markdown fence, mengikuti skema JSON berikut:\n${JSON.stringify(
+        responseSchema
+      )}`;
+
+      for (const fallbackModel of openAiFallback.models) {
+        const endpoint = `${openAiFallback.baseUrl}/chat/completions`;
+        let resp: Response;
+        try {
+          resp = await fetchImpl(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${openAiFallback.apiKey}`,
+            },
+            body: JSON.stringify({
+              model: fallbackModel,
+              stream: false,
+              temperature,
+              max_tokens: Math.min(8192, maxOutputTokens),
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    "Anda adalah asisten AI ujian sekolah yang HANYA mengembalikan JSON array valid sesuai skema yang diminta.",
+                },
+                {
+                  role: "user",
+                  content: prompt + schemaInstruction,
+                },
+              ],
+            }),
+          });
+        } catch (networkErr) {
+          lastError = `Koneksi ke 9Router/Fallback (${fallbackModel}) gagal: ${
+            networkErr instanceof Error ? networkErr.message : "network error"
+          }`;
+          continue;
+        }
+
+        if (!resp.ok) {
+          const errText = await resp.text().catch(() => "");
+          lastError = `9Router/Fallback (${fallbackModel}) error ${resp.status}: ${sanitizeErrorSnippet(errText)}`;
+          if (resp.status === 401 || resp.status === 403) break;
+          continue;
+        }
+
+        const data = await resp.json();
+        const rawText = String(
+          data?.choices?.[0]?.message?.content || ""
+        ).trim();
+
+        if (!rawText) {
+          lastError = `9Router/Fallback (${fallbackModel}) mengembalikan respon kosong.`;
+          continue;
+        }
+
+        const arr = tryParseGeminiJsonArray(rawText, wrapperArrayKeys);
+        if (arr && arr.length > 0) {
+          parsedArray = arr;
+          successModel = fallbackModel;
+          successKeyLabel = "OPENAI_FALLBACK";
+          break;
+        }
+
+        lastError = `Format JSON dari 9Router/Fallback (${fallbackModel}) tidak lengkap.`;
+      }
+    }
   } finally {
     releaseAiSlot();
   }
@@ -339,7 +453,7 @@ export async function callGeminiJsonArray(
     return {
       ok: false,
       status: 502,
-      keysAvailable: configuredKeys.length,
+      keysAvailable: totalProviders,
       error: lastError,
     };
   }
@@ -349,6 +463,6 @@ export async function callGeminiJsonArray(
     items: parsedArray,
     model: successModel,
     keyLabel: successKeyLabel,
-    keysAvailable: configuredKeys.length,
+    keysAvailable: totalProviders,
   };
 }
