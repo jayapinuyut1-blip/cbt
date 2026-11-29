@@ -21,8 +21,9 @@ Setiap tema dibatasi maksimal 2 warna inti + 1 aksen di atas dasar netral terang
 - **Monospace:** Hanya dipakai untuk data teknis nyata (Token 6 karakter, NIP/NISN, dan timer hitung mundur).
 
 ## Motif Identitas Berulang
-- **Garis Aksen Atas (`border-bottom` 2px di header & bilah `6px` di atas kartu login / ujian):** Menggunakan warna aksen tema aktif sebagai penanda konsisten identitas sekolah di seluruh halaman.
-- **Penanda Navigasi Aktif:** Kombinasi bilah vertikal kiri + latar lembut + teks tebal (tidak mengandalkan warna saja).
+- **Hero Gradien Lengkung & Kartu Melayang:** Halaman Login dan Beranda Pengguna (Siswa, Guru, Admin) memakai tajuk gradien tema aktif (`--cbt-header-bg`) dengan tepi bawah melengkung halus di mobile dan kartu putih berbayang terukur yang menumpuk tepat di tepi hero sebagai fokus utama.
+- **Garis Aksen Tema (`--cbt-header-accent`):** Penanda identitas sekolah pada header, ikon utama, dan status fokus di seluruh 4 tema.
+- **Penanda Navigasi Aktif:** Kombinasi bilah vertikal kiri + latar lembut + teks tebal yang tetap terlihat saat sidebar diciutkan ke mode ikon maupun di drawer mobile.
 
 ## Aksesibilitas & Performa
 - Kontras teks normal >= 4.5:1 (minimal `slate-600` di latar terang; tanpa `slate-400` untuk teks informatif).

@@ -3,6 +3,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { getCurrentUserProfile } from "@/lib/server-auth";
 import { formatDateTime } from "@/lib/format";
 import CopyTokenButton from "@/components/CopyTokenButton";
+import DashboardHero from "@/components/DashboardHero";
 import {
   FileText,
   ClipboardList,
@@ -265,118 +266,128 @@ export default async function GuruDashboardPage() {
   const unscheduledCount = exams.filter((e) => !scheduledExamIds.has(e.id)).length;
   const hasActionItems =
     pendingEssay > 0 || totalBelowKkm > 0 || unscheduledCount > 0;
+  const teacherName = profile?.nama || "Bapak/Ibu Guru";
+  const teacherInitial = teacherName.trim().charAt(0).toUpperCase();
 
   return (
     <div className="space-y-6">
-      {/* Header + Pintasan Cepat */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Beranda Guru</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Pantau jadwal ujian, salin token cepat, koreksi essay, dan lihat ringkasan ketuntasan KKM.
-          </p>
-
-          {!isAdmin && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-medium text-slate-500 mr-1">
-                Mapel Diampu:
-              </span>
-              {allowedSubjects.length > 0 ? (
-                allowedSubjects.map((s) => (
-                  <span
-                    key={s.id}
-                    className="px-2.5 py-0.5 text-xs rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-medium"
-                  >
-                    {s.nama}
-                  </span>
-                ))
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                  <AlertTriangle className="w-3.5 h-3.5" /> Belum ada mapel yang dipasangkan oleh Admin
+      <DashboardHero
+        eyebrow="Ruang Kerja Guru"
+        title={`Selamat Datang, ${teacherName}`}
+        description="Pantau jadwal ujian, salin token cepat, koreksi essay, dan lihat ringkasan ketuntasan KKM."
+        avatarInitial={teacherInitial}
+        badges={
+          !isAdmin ? (
+            allowedSubjects.length > 0 ? (
+              allowedSubjects.map((s) => (
+                <span
+                  key={s.id}
+                  className="px-2.5 py-0.5 text-[11px] rounded-full bg-white/15 border border-white/20 text-white font-semibold"
+                >
+                  {s.nama}
                 </span>
-              )}
+              ))
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] rounded-full bg-amber-400/20 text-amber-100 border border-amber-300/40 font-medium">
+                <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Belum ada mapel yang dipasangkan oleh Admin
+              </span>
+            )
+          ) : undefined
+        }
+        actions={
+          <>
+            <Link
+              href="/guru/bank-soal"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs sm:text-sm font-semibold transition"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" /> Bank Soal
+            </Link>
+            <Link
+              href="/guru/ujian"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs sm:text-sm font-bold shadow-xs transition"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" /> Kelola Ujian
+            </Link>
+          </>
+        }
+        floatingContent={
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-md p-3.5 sm:p-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50/80 border border-slate-200/70">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: "var(--cbt-accent-soft)",
+                  color: "var(--cbt-accent)",
+                }}
+              >
+                <FileText className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xl sm:text-2xl font-bold text-slate-900 leading-none">
+                  {qCount}
+                </div>
+                <div className="text-xs text-slate-600 truncate mt-1">
+                  Total Bank Soal
+                </div>
+              </div>
             </div>
-          )}
-        </div>
 
-        <div className="flex flex-wrap gap-2 shrink-0">
-          <Link
-            href="/guru/bank-soal"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 rounded-xl text-xs font-semibold shadow-2xs transition"
-          >
-            <Plus className="w-3.5 h-3.5 text-blue-600" /> Bank Soal
-          </Link>
-          <Link
-            href="/guru/ujian"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 cbt-btn-primary rounded-xl text-xs font-semibold shadow-2xs transition"
-          >
-            <Plus className="w-3.5 h-3.5" /> Kelola Ujian
-          </Link>
-        </div>
-      </div>
+            <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50/80 border border-slate-200/70">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <ClipboardList className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xl sm:text-2xl font-bold text-slate-900 leading-none">
+                  {exams.length}
+                </div>
+                <div className="text-xs text-slate-600 truncate mt-1">
+                  Paket Ujian
+                </div>
+              </div>
+            </div>
 
-      {/* 4 Kartu Statistik Utama */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-3.5 shadow-2xs">
-          <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
-            <FileText className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-2xl font-bold text-slate-900">{qCount}</div>
-            <div className="text-xs text-slate-500 truncate">Total Bank Soal</div>
-          </div>
-        </div>
+            <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50/80 border border-slate-200/70">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  activeWorkingTotal > 0
+                    ? "bg-blue-50 text-blue-700"
+                    : "bg-slate-200/70 text-slate-600"
+                }`}
+              >
+                <Activity className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xl sm:text-2xl font-bold text-slate-900 leading-none">
+                  {activeWorkingTotal}
+                </div>
+                <div className="text-xs text-slate-600 truncate mt-1">
+                  Sedang Mengerjakan
+                </div>
+              </div>
+            </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-3.5 shadow-2xs">
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-            <ClipboardList className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-2xl font-bold text-slate-900">
-              {exams.length}
-            </div>
-            <div className="text-xs text-slate-500 truncate">Paket Ujian</div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-3.5 shadow-2xs">
-          <div
-            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
-              activeWorkingTotal > 0
-                ? "bg-indigo-100 text-indigo-700"
-                : "bg-slate-100 text-slate-500"
-            }`}
-          >
-            <Activity className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-2xl font-bold text-slate-900">
-              {activeWorkingTotal}
-            </div>
-            <div className="text-xs text-slate-500 truncate">
-              Sedang Mengerjakan
+            <div
+              className={`flex items-center gap-3 p-2 rounded-xl border ${
+                pendingEssay > 0
+                  ? "bg-amber-50/80 border-amber-300"
+                  : "bg-slate-50/80 border-slate-200/70"
+              }`}
+            >
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <PenTool className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xl sm:text-2xl font-bold text-amber-800 leading-none">
+                  {pendingEssay}
+                </div>
+                <div className="text-xs text-slate-600 truncate mt-1">
+                  Perlu Koreksi Essay
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-
-        <div
-          className={`bg-white rounded-2xl border p-4 flex items-center gap-3.5 shadow-2xs ${
-            pendingEssay > 0 ? "border-amber-300" : "border-slate-200"
-          }`}
-        >
-          <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
-            <PenTool className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-2xl font-bold text-amber-700">
-              {pendingEssay}
-            </div>
-            <div className="text-xs text-slate-500 truncate">
-              Perlu Koreksi Essay
-            </div>
-          </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Kotak "Perlu Tindakan" (Notifikasi Prioritas Guru) */}
       {hasActionItems && (
@@ -491,8 +502,11 @@ export default async function GuruDashboardPage() {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {item.isLive ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-white"
+                                aria-hidden="true"
+                              />
                               Sedang Berlangsung
                             </span>
                           ) : item.isToday ? (
@@ -514,7 +528,7 @@ export default async function GuruDashboardPage() {
                       </div>
 
                       <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-600 font-semibold">
                           Token
                         </span>
                         <CopyTokenButton token={item.exam.token} />
@@ -638,7 +652,7 @@ export default async function GuruDashboardPage() {
                 </div>
               </>
             ) : (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600">
                 Belum ada soal di bank soal mapel Anda. Gunakan impor Excel atau generator AI untuk membuat soal cepat.
               </p>
             )}
@@ -721,7 +735,7 @@ export default async function GuruDashboardPage() {
                 ))}
               </div>
             ) : (
-              <div className="text-xs text-slate-400 text-center py-4">
+              <div className="text-xs text-slate-600 text-center py-4">
                 Belum ada data hasil ujian siswa untuk dianalisis.
               </div>
             )}

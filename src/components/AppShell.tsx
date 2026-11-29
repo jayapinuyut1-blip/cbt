@@ -20,6 +20,8 @@ import {
   Loader2,
   Menu,
   X,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { getThemeMeta } from "@/lib/themes";
 import type { Profile, SchoolSettings } from "@/types/cbt";
@@ -74,6 +76,7 @@ const GURU_NAV_GROUPS: NavGroup[] = [
 
 const SISWA_NAV_GROUPS: NavGroup[] = [
   {
+    label: "Portal Siswa",
     items: [{ href: "/siswa", label: "Daftar Ujian", icon: ClipboardList }],
   },
 ];
@@ -90,6 +93,7 @@ export default function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -154,15 +158,15 @@ export default function AppShell({
     router.refresh();
   }
 
-  function renderNavList(onSelect?: () => void) {
+  function renderNavList(isCompact: boolean, onSelect?: () => void) {
     return (
       <nav
         aria-label="Navigasi utama"
-        className="flex-1 p-3 space-y-4 overflow-y-auto"
+        className={`flex-1 ${isCompact ? "p-2" : "p-3"} space-y-4 overflow-y-auto`}
       >
         {navGroups.map((group, gIdx) => (
           <div key={group.label || gIdx} className="space-y-1">
-            {group.label && (
+            {group.label && !isCompact && (
               <div className="px-3 pb-1 text-[11px] font-semibold cbt-profile-sub">
                 {group.label}
               </div>
@@ -175,12 +179,16 @@ export default function AppShell({
                 <Link
                   key={item.href}
                   href={item.href}
+                  title={isCompact ? item.label : undefined}
+                  aria-label={isCompact ? item.label : undefined}
                   aria-current={active ? "page" : undefined}
                   onClick={() => {
                     if (!active) setPendingHref(item.href);
                     onSelect?.();
                   }}
-                  className={`flex items-center gap-3 min-h-[44px] px-3 py-2 rounded-lg text-sm transition ${
+                  className={`flex items-center ${
+                    isCompact ? "justify-center px-2" : "gap-3 px-3"
+                  } min-h-[44px] py-2 rounded-xl text-sm transition ${
                     active
                       ? "cbt-nav-item-active font-semibold"
                       : loading
@@ -193,12 +201,16 @@ export default function AppShell({
                       active || loading ? "cbt-nav-icon-active" : "cbt-nav-icon"
                     }`}
                   />
-                  <span className="truncate flex-1">{item.label}</span>
-                  {loading && (
-                    <Loader2
-                      className="w-3.5 h-3.5 animate-spin shrink-0 opacity-80"
-                      aria-hidden="true"
-                    />
+                  {!isCompact && (
+                    <>
+                      <span className="truncate flex-1">{item.label}</span>
+                      {loading && (
+                        <Loader2
+                          className="w-3.5 h-3.5 animate-spin shrink-0 opacity-80"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </>
                   )}
                 </Link>
               );
@@ -209,41 +221,56 @@ export default function AppShell({
     );
   }
 
-  function renderProfileFooter(onSelect?: () => void) {
+  function renderProfileFooter(isCompact: boolean, onSelect?: () => void) {
     return (
-      <div className="p-3 border-t cbt-sidebar-footer space-y-1.5">
-        <div className="px-2.5 py-2 rounded-xl border cbt-profile-card flex items-center gap-2.5">
+      <div className={`${isCompact ? "p-2" : "p-3"} border-t cbt-sidebar-footer space-y-1.5`}>
+        <div
+          className={`${
+            isCompact ? "p-2 justify-center" : "px-2.5 py-2 gap-2.5"
+          } rounded-xl border cbt-profile-card flex items-center`}
+          title={isCompact ? `${profile.nama} (${profile.username})` : undefined}
+        >
           <div
             aria-hidden="true"
             className="w-8 h-8 rounded-lg cbt-avatar text-white font-bold text-xs flex items-center justify-center shrink-0"
           >
             {userInitial}
           </div>
-          <div className="min-w-0 text-xs">
-            <div className="font-semibold cbt-profile-name truncate">
-              {profile.nama}
+          {!isCompact && (
+            <div className="min-w-0 text-xs">
+              <div className="font-semibold cbt-profile-name truncate">
+                {profile.nama}
+              </div>
+              <div className="cbt-profile-sub truncate">
+                {profile.username}
+                {profile.classes?.nama ? ` • ${profile.classes.nama}` : ""}
+              </div>
             </div>
-            <div className="cbt-profile-sub truncate">
-              {profile.username}
-              {profile.classes?.nama ? ` • ${profile.classes.nama}` : ""}
-            </div>
-          </div>
+          )}
         </div>
         <Link
           href="/ganti-sandi"
+          title={isCompact ? "Ganti Kata Sandi" : undefined}
+          aria-label={isCompact ? "Ganti Kata Sandi" : undefined}
           onClick={onSelect}
-          className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium cbt-nav-item transition"
+          className={`flex items-center ${
+            isCompact ? "justify-center px-2" : "gap-2.5 px-3"
+          } min-h-[44px] py-2 rounded-xl text-sm font-medium cbt-nav-item transition`}
         >
-          <KeyRound className="w-4 h-4 cbt-nav-icon" aria-hidden="true" />
-          <span>Ganti Kata Sandi</span>
+          <KeyRound className="w-4 h-4 cbt-nav-icon shrink-0" aria-hidden="true" />
+          {!isCompact && <span>Ganti Kata Sandi</span>}
         </Link>
         <button
           type="button"
           onClick={handleLogout}
-          className="w-full flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium cbt-logout-btn transition"
+          title={isCompact ? "Keluar" : undefined}
+          aria-label={isCompact ? "Keluar" : undefined}
+          className={`w-full flex items-center ${
+            isCompact ? "justify-center px-2" : "gap-2.5 px-3"
+          } min-h-[44px] py-2 rounded-xl text-sm font-medium cbt-logout-btn transition`}
         >
-          <LogOut className="w-4 h-4" aria-hidden="true" />
-          <span>Keluar</span>
+          <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+          {!isCompact && <span>Keluar</span>}
         </button>
       </div>
     );
@@ -251,45 +278,75 @@ export default function AppShell({
 
   return (
     <div className="min-h-[100dvh] flex cbt-canvas">
-      {/* Sidebar Desktop (mengikuti tema aktif secara penuh) */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:sticky md:top-0 md:h-[100dvh] cbt-sidebar border-r no-print shrink-0">
-        <div className="px-4 py-3.5 cbt-header text-white flex items-center gap-3">
-          {settings.logo ? (
-            <div className="w-9 h-9 rounded-lg bg-white/95 p-1 flex items-center justify-center shrink-0">
-              <img
-                src={settings.logo}
-                alt={`Logo ${settings.nama_sekolah}`}
-                width={32}
-                height={32}
-                className="w-full h-full object-contain"
-              />
-            </div>
-          ) : (
-            <div className="w-9 h-9 rounded-lg bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
-              <GraduationCap className="w-5 h-5" aria-hidden="true" />
+      {/* Sidebar Desktop (mengikuti tema aktif + tombol ciutkan ikon) */}
+      <aside
+        className={`hidden md:flex ${
+          collapsed ? "md:w-[76px]" : "md:w-64"
+        } md:flex-col md:sticky md:top-0 md:h-[100dvh] cbt-sidebar border-r no-print shrink-0 transition-[width] duration-200`}
+      >
+        <div
+          className={`${
+            collapsed ? "px-2 justify-center" : "px-4 justify-between"
+          } py-3.5 cbt-header text-white flex items-center gap-2`}
+        >
+          {!collapsed && (
+            <div className="flex items-center gap-2.5 min-w-0">
+              {settings.logo ? (
+                <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0">
+                  <img
+                    src={settings.logo}
+                    alt={`Logo ${settings.nama_sekolah}`}
+                    width={32}
+                    height={32}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
+                  <GraduationCap
+                    className="w-5 h-5 cbt-hero-accent-text"
+                    aria-hidden="true"
+                  />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="font-bold text-sm leading-tight truncate">
+                  {settings.nama_sekolah}
+                </div>
+                <div className="text-[11px] text-white/85 capitalize font-medium mt-0.5">
+                  Panel {profile.role}
+                </div>
+              </div>
             </div>
           )}
-          <div className="min-w-0">
-            <div className="font-bold text-sm leading-tight truncate">
-              {settings.nama_sekolah}
-            </div>
-            <div className="text-[11px] text-white/85 capitalize font-medium mt-0.5">
-              Panel {profile.role}
-            </div>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
+            title={collapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
+            className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl bg-white/12 hover:bg-white/22 text-white flex items-center justify-center shrink-0 transition"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
         </div>
 
-        {renderNavList()}
-        {renderProfileFooter()}
+        {renderNavList(collapsed)}
+        {renderProfileFooter(collapsed)}
       </aside>
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Topbar Mobile (Sticky, identitas identik dengan Desktop Sidebar) */}
+        {/* Topbar Mobile (Sticky, identitas seragam dengan Hero Gradien) */}
         <header className="md:hidden sticky top-0 z-30 cbt-header text-white shadow-xs px-3.5 py-2.5 flex items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-2.5 min-w-0">
             {settings.logo ? (
-              <div className="w-8 h-8 rounded-lg bg-white/95 p-1 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0">
                 <img
                   src={settings.logo}
                   alt={`Logo ${settings.nama_sekolah}`}
@@ -299,8 +356,11 @@ export default function AppShell({
                 />
               </div>
             ) : (
-              <div className="w-8 h-8 rounded-lg bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
-                <GraduationCap className="w-4 h-4" aria-hidden="true" />
+              <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
+                <GraduationCap
+                  className="w-4 h-4 cbt-hero-accent-text"
+                  aria-hidden="true"
+                />
               </div>
             )}
             <div className="min-w-0">
@@ -317,7 +377,7 @@ export default function AppShell({
             ref={menuBtnRef}
             type="button"
             onClick={() => setOpen((v) => !v)}
-            className="min-h-[44px] px-3 rounded-lg bg-white/15 hover:bg-white/25 active:bg-white/30 text-white transition inline-flex items-center gap-1.5 text-xs font-semibold shrink-0"
+            className="min-h-[44px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 active:bg-white/30 text-white transition inline-flex items-center gap-1.5 text-xs font-semibold shrink-0"
             aria-label={open ? "Tutup menu navigasi" : "Buka menu navigasi"}
             aria-expanded={open}
           >
@@ -352,7 +412,7 @@ export default function AppShell({
               <div className="px-4 py-3.5 cbt-header text-white flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {settings.logo ? (
-                    <div className="w-8 h-8 rounded-lg bg-white/95 p-1 flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0">
                       <img
                         src={settings.logo}
                         alt={`Logo ${settings.nama_sekolah}`}
@@ -362,8 +422,11 @@ export default function AppShell({
                       />
                     </div>
                   ) : (
-                    <div className="w-8 h-8 rounded-lg bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                      <GraduationCap className="w-4 h-4" aria-hidden="true" />
+                    <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
+                      <GraduationCap
+                        className="w-4 h-4 cbt-hero-accent-text"
+                        aria-hidden="true"
+                      />
                     </div>
                   )}
                   <div className="min-w-0">
@@ -378,15 +441,15 @@ export default function AppShell({
                 <button
                   type="button"
                   onClick={closeDrawerAndRestoreFocus}
-                  className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+                  className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
                   aria-label="Tutup menu"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
-              {renderNavList(() => setOpen(false))}
-              {renderProfileFooter(() => setOpen(false))}
+              {renderNavList(false, () => setOpen(false))}
+              {renderProfileFooter(false, () => setOpen(false))}
             </aside>
           </div>
         )}

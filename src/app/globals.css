@@ -131,7 +131,7 @@
   --cbt-exam-top: #1d4ed8;
 }
 
-/* Tema 4: Warm Paper Eye-Care (Anti-Lelah Mata — Gaya Editorial Modern) */
+/* Tema 4: Warm Paper Eye-Care (Anti-Lelah Mata, Gaya Editorial Modern) */
 [data-theme="warm-paper"] {
   color-scheme: light;
   --cbt-bg: #faf8f4;
@@ -267,6 +267,21 @@ body {
 }
 .cbt-auth-bar {
   background: var(--cbt-auth-bar);
+}
+
+/* Hero Gradien Lengkung (Login & Beranda Pengguna, tetap mengikuti 4 gradien tema CBT) */
+.cbt-hero-gradient {
+  background: var(--cbt-header-bg);
+}
+
+.cbt-hero-curve {
+  background: var(--cbt-header-bg);
+  border-bottom-left-radius: 50% 14%;
+  border-bottom-right-radius: 50% 14%;
+}
+
+.cbt-hero-accent-text {
+  color: var(--cbt-header-accent);
 }
 
 /* Lapisan dasar aksesibilitas (R-32, R-39): kursor, fokus keyboard, dan reduced-motion */
