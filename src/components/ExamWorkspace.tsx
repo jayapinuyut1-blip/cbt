@@ -425,7 +425,7 @@ export default function ExamWorkspace({
             <div
               className={`sm:hidden flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-mono font-bold shrink-0 ${
                 isLowTime
-                  ? "bg-red-50 border-red-400 text-red-700 animate-pulse"
+                  ? "bg-red-50 border-red-400 text-red-700"
                   : "bg-blue-50/70 border-blue-200 text-blue-900 hc-option"
               }`}
             >
@@ -472,7 +472,7 @@ export default function ExamWorkspace({
             <div
               className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-mono font-bold ${
                 isLowTime
-                  ? "bg-red-50 border-red-400 text-red-700 animate-pulse"
+                  ? "bg-red-50 border-red-400 text-red-700"
                   : "bg-blue-50/70 border-blue-200 text-blue-900 hc-option"
               }`}
             >

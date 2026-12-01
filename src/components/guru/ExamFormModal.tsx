@@ -671,16 +671,16 @@ export default function ExamFormModal({
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               >
                 <option value="3">
-                  Mode Ketat — Kunci Layar setelah 3x pelanggaran (Direkomendasikan)
+                  Mode Ketat: Kunci Layar setelah 3x pelanggaran (Direkomendasikan)
                 </option>
                 <option value="2">
-                  Sangat Ketat — Kunci Layar setelah 2x pelanggaran
+                  Sangat Ketat: Kunci Layar setelah 2x pelanggaran
                 </option>
                 <option value="5">
-                  Moderat — Kunci Layar setelah 5x pelanggaran
+                  Moderat: Kunci Layar setelah 5x pelanggaran
                 </option>
                 <option value="0">
-                  Catat Saja — Tidak mengunci layar (cocok untuk Latihan)
+                  Catat Saja: Tidak mengunci layar (cocok untuk Latihan)
                 </option>
               </select>
               <p className="text-[11px] text-slate-500 mt-1">

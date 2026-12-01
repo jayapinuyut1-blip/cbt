@@ -375,7 +375,7 @@ export default function AiQuestionModal({
                 Mode AI Generator Soal (Sistem Antrian & Auto-Batching)
               </h2>
               <p className="text-xs text-slate-500">
-                Maksimal 50 soal per tipe — otomatis dipecah ke antrian per{" "}
+                Maksimal 50 soal per tipe, otomatis dipecah ke antrian per{" "}
                 {BATCH_SIZE} soal agar server ringan & bebas timeout.
               </p>
             </div>

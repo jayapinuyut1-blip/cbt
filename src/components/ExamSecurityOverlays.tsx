@@ -106,7 +106,7 @@ export default function ExamSecurityOverlays({
         </div>
       )}
 
-      {/* Layar Kunci Permanen (Mode Ketat Opsi A — Wajib Dibuka Pengawas dari Monitoring) */}
+      {/* Layar Kunci Permanen (Mode Ketat Opsi A: Wajib Dibuka Pengawas dari Monitoring) */}
       {isLocked && (
         <div className="fixed inset-0 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 z-50">
           <div className="bg-white text-slate-900 rounded-2xl max-w-md w-full p-6 sm:p-7 space-y-4 text-center shadow-2xl border-2 border-rose-500">

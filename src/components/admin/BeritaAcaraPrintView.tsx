@@ -391,7 +391,7 @@ export default function BeritaAcaraPrintView({
               </div>
               {tidakHadirList.length === 0 ? (
                 <div className="border border-slate-800 px-3 py-2 text-xs italic text-slate-600">
-                  Nihil — seluruh peserta kelas ini mengikuti ujian.
+                  Nihil (seluruh peserta kelas ini mengikuti ujian).
                 </div>
               ) : (
                 <table className="w-full text-xs border-collapse border border-slate-800">

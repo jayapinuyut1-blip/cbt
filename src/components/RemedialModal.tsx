@@ -120,7 +120,7 @@ export default function RemedialModal({
                 Buka Ujian Remedial
               </h2>
               <p className="text-xs text-slate-500">
-                {examTitle} (KKM: {kkm}) — Nilai ujian utama siswa tidak akan tertimpa.
+                {examTitle} (KKM: {kkm}): Nilai ujian utama siswa tidak akan tertimpa.
               </p>
             </div>
           </div>

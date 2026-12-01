@@ -721,7 +721,7 @@ export default function AdminMonitoringPage() {
                       ) : att.status === "mengerjakan" ? (
                         <>
                           {isLocked ? (
-                            <span className="px-2 py-0.5 text-xs rounded-full bg-rose-600 text-white font-bold animate-pulse">
+                            <span className="px-2 py-0.5 text-xs rounded-full bg-rose-600 text-white font-bold">
                               TERKUNCI ({att.pelanggaran_count || warnCount}x)
                             </span>
                           ) : (

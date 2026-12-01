@@ -226,7 +226,7 @@ export function EditUserModal({
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Ganti Kata Sandi Baru{" "}
               <span className="text-slate-400 font-normal">
-                (Opsional — kosongkan jika tidak diubah)
+                (Opsional, kosongkan jika tidak diubah)
               </span>
             </label>
             <input

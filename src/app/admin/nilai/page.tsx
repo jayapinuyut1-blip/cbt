@@ -28,22 +28,38 @@ export default function AdminNilaiPage() {
   const [remedialPreselect, setRemedialPreselect] = useState<string[]>([]);
 
   const loadExams = useCallback(async () => {
-    const [{ data: y }, { data: ex }, { data: cl }] = await Promise.all([
-      supabase
-        .from("academic_years")
-        .select("*")
-        .order("id", { ascending: false }),
-      supabase
-        .from("exams")
-        .select("*, subjects(id, nama)")
-        .order("id", { ascending: false }),
-      supabase.from("classes").select("*").order("nama"),
-    ]);
+    const [{ data: y }, { data: ex }, { data: cl }, { data: recentAtt }] =
+      await Promise.all([
+        supabase
+          .from("academic_years")
+          .select("*")
+          .order("id", { ascending: false }),
+        supabase
+          .from("exams")
+          .select("*, subjects(id, nama)")
+          .order("id", { ascending: false }),
+        supabase.from("classes").select("*").order("nama"),
+        supabase
+          .from("attempts")
+          .select("exam_id")
+          .order("id", { ascending: false })
+          .limit(1),
+      ]);
     setYears((y || []) as AcademicYear[]);
     const exList = (ex || []) as Exam[];
     setExams(exList);
     setClasses((cl || []) as SchoolClass[]);
-    if (exList[0] && !selectedExamId) setSelectedExamId(String(exList[0].id));
+    if (!selectedExamId) {
+      const latestAttemptExamId = (recentAtt || [])[0]?.exam_id;
+      if (
+        latestAttemptExamId &&
+        exList.some((e) => e.id === latestAttemptExamId)
+      ) {
+        setSelectedExamId(String(latestAttemptExamId));
+      } else if (exList[0]) {
+        setSelectedExamId(String(exList[0].id));
+      }
+    }
   }, [supabase, selectedExamId]);
 
   useEffect(() => {
@@ -91,6 +107,12 @@ export default function AdminNilaiPage() {
   }, [rawAttempts, selectedExam, remedialRule]);
 
   const belowKkmList = aggregated.filter((a) => a.needs_remedial);
+  const tuntasCount = aggregated.filter(
+    (a) => a.keterangan === "Tuntas" || a.keterangan === "Tuntas Remedial"
+  ).length;
+  const pendingEssayCount = aggregated.filter(
+    (a) => a.keterangan === "Menunggu Koreksi"
+  ).length;
 
   function exportExcel() {
     if (!selectedExam) return;
@@ -151,11 +173,11 @@ export default function AdminNilaiPage() {
       </div>
 
       {/* Filter */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-3 items-center">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:flex-wrap gap-3 sm:items-center">
         <select
           value={selectedYearId}
           onChange={(e) => setSelectedYearId(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-slate-300 text-sm"
+          className="w-full sm:w-auto min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 text-sm"
         >
           <option value="">Semua Tahun Ajaran</option>
           {years.map((y) => (
@@ -168,7 +190,7 @@ export default function AdminNilaiPage() {
         <select
           value={selectedExamId}
           onChange={(e) => setSelectedExamId(e.target.value)}
-          className="flex-1 min-w-52 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+          className="w-full sm:w-auto sm:flex-1 sm:min-w-52 min-w-0 min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 text-sm"
         >
           <option value="">-- Pilih Ujian --</option>
           {filteredExams.map((ex) => (
@@ -181,7 +203,7 @@ export default function AdminNilaiPage() {
         <select
           value={selectedKelasId}
           onChange={(e) => setSelectedKelasId(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-slate-300 text-sm"
+          className="w-full sm:w-auto min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 text-sm"
         >
           <option value="">Semua Kelas</option>
           {classes.map((c) => (
@@ -193,40 +215,65 @@ export default function AdminNilaiPage() {
 
         {selectedExam && aggregated.length > 0 && (
           <button
+            type="button"
             onClick={() => {
               setRemedialPreselect(belowKkmList.map((b) => b.student_id));
               setRemedialModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-medium cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 cbt-btn-primary rounded-lg text-sm font-semibold cursor-pointer"
           >
-            <RotateCcw className="w-4 h-4" /> Buka Remedial ({belowKkmList.length}{" "}
+            <RotateCcw className="w-4 h-4" aria-hidden="true" /> Buka Remedial ({belowKkmList.length}{" "}
             &lt; KKM)
           </button>
         )}
 
         <button
+          type="button"
           onClick={exportExcel}
           disabled={aggregated.length === 0}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white rounded-lg text-sm font-medium cursor-pointer"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white rounded-lg text-sm font-semibold cursor-pointer"
         >
-          <FileSpreadsheet className="w-4 h-4" /> Ekspor Excel
+          <FileSpreadsheet className="w-4 h-4" aria-hidden="true" /> Ekspor Excel
         </button>
       </div>
 
       {selectedExam && (
-        <div className="text-xs text-slate-600 flex flex-wrap gap-4 px-1">
-          <span>
-            <strong>KKM:</strong> {selectedExam.kkm}
-          </span>
-          <span>
-            <strong>Aturan Remedial:</strong> {remedialRuleLabel(remedialRule)}
-          </span>
-          <span>
-            <strong>Siswa &lt; KKM:</strong>{" "}
-            <span className="text-rose-700 font-semibold">
-              {belowKkmList.length} siswa
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+              <div className="text-xs text-slate-600 font-medium">Total Peserta</div>
+              <div className="text-2xl font-bold text-slate-900 mt-0.5">
+                {aggregated.length}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+              <div className="text-xs text-slate-600 font-medium">Tuntas (KKM {selectedExam.kkm})</div>
+              <div className="text-2xl font-bold text-emerald-700 mt-0.5">
+                {tuntasCount}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+              <div className="text-xs text-slate-600 font-medium">Belum Tuntas</div>
+              <div className="text-2xl font-bold text-rose-700 mt-0.5">
+                {belowKkmList.length}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+              <div className="text-xs text-slate-600 font-medium">Menunggu Essay</div>
+              <div className="text-2xl font-bold text-amber-700 mt-0.5">
+                {pendingEssayCount}
+              </div>
+            </div>
+          </div>
+
+          <div className="text-xs text-slate-600 flex flex-wrap gap-4 px-1">
+            <span>
+              <strong>KKM:</strong> {selectedExam.kkm}
             </span>
-          </span>
+            <span>
+              <strong>Aturan Remedial:</strong> {remedialRuleLabel(remedialRule)}
+            </span>
+          </div>
         </div>
       )}
 
@@ -296,7 +343,7 @@ export default function AdminNilaiPage() {
             ))}
             {aggregated.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-600">
                   Belum ada data nilai untuk ujian ini.
                 </td>
               </tr>
