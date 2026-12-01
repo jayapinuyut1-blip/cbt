@@ -22,6 +22,7 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  Box,
 } from "lucide-react";
 import { getThemeMeta } from "@/lib/themes";
 import type { Profile, SchoolSettings } from "@/types/cbt";
@@ -43,6 +44,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/admin", label: "Beranda", icon: LayoutDashboard },
       { href: "/admin/monitoring", label: "Monitoring Ujian", icon: Activity },
+      { href: "/admin/monitoring-3d", label: "Monitoring 3D", icon: Box },
       { href: "/admin/jadwal", label: "Jadwal & Token", icon: CalendarClock },
     ],
   },
@@ -147,9 +149,10 @@ export default function AppShell({
   }, [open]);
 
   function isActiveRoute(href: string) {
-    return href === `/${profile.role}`
-      ? pathname === href
-      : pathname.startsWith(href);
+    if (href === `/${profile.role}` || href === "/admin/monitoring") {
+      return pathname === href;
+    }
+    return pathname.startsWith(href);
   }
 
   async function handleLogout() {

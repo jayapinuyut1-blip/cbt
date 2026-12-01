@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { formatDateTime } from "@/lib/format";
 import type { Exam, Profile, SchoolClass } from "@/types/cbt";
@@ -16,6 +17,7 @@ import {
   Unlock,
   Trash2,
   Users,
+  Box,
 } from "lucide-react";
 
 interface AttemptRow {
@@ -296,6 +298,13 @@ export default function AdminMonitoringPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+          <Link
+            href="/admin/monitoring-3d"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-900 rounded-lg text-xs sm:text-sm font-semibold"
+          >
+            <Box className="w-4 h-4 text-blue-700" aria-hidden="true" />
+            <span>Tampilan 3D</span>
+          </Link>
           <button
             type="button"
             onClick={() =>
