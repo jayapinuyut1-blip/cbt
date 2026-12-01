@@ -74,11 +74,38 @@ export default function AdminMonitoringPage() {
         .select("*, subjects(id, nama)")
         .order("id", { ascending: false }),
       supabase.from("classes").select("*").order("nama"),
-    ]).then(([{ data: ex }, { data: cl }]) => {
+      supabase
+        .from("exam_schedules")
+        .select("exam_id, mulai, selesai")
+        .order("mulai", { ascending: true }),
+    ]).then(([{ data: ex }, { data: cl }, { data: sch }]) => {
       const exList = (ex || []) as Exam[];
       setExams(exList);
       setClasses((cl || []) as SchoolClass[]);
-      if (exList[0]) setSelectedExamId(String(exList[0].id));
+
+      // Prioritaskan ujian yang sedang berlangsung (live) sekarang, lalu jadwal terdekat berikutnya
+      const nowMs = Date.now();
+      const schList = (sch || []) as Array<{
+        exam_id: number;
+        mulai: string;
+        selesai: string;
+      }>;
+      const liveSch = schList.find(
+        (s) =>
+          new Date(s.mulai).getTime() <= nowMs &&
+          new Date(s.selesai).getTime() >= nowMs
+      );
+      const nextSch = schList.find(
+        (s) => new Date(s.mulai).getTime() > nowMs
+      );
+
+      if (liveSch && exList.some((e) => e.id === liveSch.exam_id)) {
+        setSelectedExamId(String(liveSch.exam_id));
+      } else if (nextSch && exList.some((e) => e.id === nextSch.exam_id)) {
+        setSelectedExamId(String(nextSch.exam_id));
+      } else if (exList[0]) {
+        setSelectedExamId(String(exList[0].id));
+      }
     });
   }, [supabase]);
 
@@ -112,20 +139,39 @@ export default function AdminMonitoringPage() {
 
       const attIds = attList.map((a) => a.id);
       if (attIds.length > 0) {
-        const [{ data: ans }, { data: lg }] = await Promise.all([
-          supabase
-            .from("answers")
-            .select("attempt_id, jawaban")
-            .in("attempt_id", attIds),
+        // Ambil answers secara bertahap agar tidak terpotong batas default 1.000 baris Supabase
+        const fetchAllAnswers = async () => {
+          const collected: Array<{ attempt_id: number; jawaban: unknown }> = [];
+          let from = 0;
+          const pageSize = 1000;
+          while (true) {
+            const { data: chunk } = await supabase
+              .from("answers")
+              .select("attempt_id, jawaban")
+              .in("attempt_id", attIds)
+              .range(from, from + pageSize - 1);
+            if (!chunk || chunk.length === 0) break;
+            collected.push(
+              ...(chunk as Array<{ attempt_id: number; jawaban: unknown }>)
+            );
+            if (chunk.length < pageSize) break;
+            from += pageSize;
+          }
+          return collected;
+        };
+
+        const [ans, { data: lg }] = await Promise.all([
+          fetchAllAnswers(),
           supabase
             .from("attempt_logs")
             .select("*")
             .in("attempt_id", attIds)
-            .order("waktu", { ascending: false }),
+            .order("waktu", { ascending: false })
+            .limit(1000),
         ]);
 
         const counts: Record<number, number> = {};
-        (ans || []).forEach((a) => {
+        ans.forEach((a) => {
           const j = a.jawaban as Record<string, unknown> | null;
           const hasAnswer =
             j &&
@@ -178,7 +224,15 @@ export default function AdminMonitoringPage() {
       )
       .subscribe();
 
+    // Auto-refresh berkala tiap 15 detik sebagai cadangan bila koneksi Realtime di HP pengawas sempat putus
+    const pollInterval = setInterval(() => {
+      if (!document.hidden) {
+        loadMonitoring();
+      }
+    }, 15000);
+
     return () => {
+      clearInterval(pollInterval);
       supabase.removeChannel(channel);
     };
   }, [supabase, selectedExamId, loadMonitoring]);

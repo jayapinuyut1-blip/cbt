@@ -196,6 +196,7 @@ export default function ExamWorkspace({
       if (error) {
         setSaveStatus("error");
         const msg = error.message || "";
+        const lower = msg.toLowerCase();
         if (msg.includes("ATTEMPT_LOCKED")) {
           lockAttempt(
             "Layar ujian Anda sedang terkunci karena melampaui batas pelanggaran."
@@ -206,6 +207,14 @@ export default function ExamWorkspace({
           msg.includes("ATTEMPT_CLOSED")
         ) {
           setConflictError(msg);
+        } else if (
+          lower.includes("not found") ||
+          lower.includes("tidak ditemukan") ||
+          lower.includes("foreign key")
+        ) {
+          setConflictError(
+            "Sesi pengerjaan Anda tidak ditemukan di server (kemungkinan baru saja direset oleh Admin). Catat jawaban Anda, lalu muat ulang halaman dan masukkan token ujian."
+          );
         } else if (msg.includes("TIME_EXPIRED")) {
           router.push(`/siswa/hasil/${session.attempt_id}`);
         }

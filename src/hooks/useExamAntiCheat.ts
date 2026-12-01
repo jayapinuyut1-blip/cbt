@@ -148,22 +148,60 @@ export function useExamAntiCheat({
       h: window.innerHeight,
     };
 
-    function handleVisibility() {
-      if (document.hidden) {
-        recordViolation("pindah_tab", "Berpindah tab atau keluar dari browser");
+    const isTouchDevice =
+      typeof window !== "undefined" &&
+      (window.matchMedia?.("(pointer: coarse)").matches ||
+        (navigator.maxTouchPoints ?? 0) > 0);
+
+    let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function clearPendingTimers() {
+      if (hiddenTimer) {
+        clearTimeout(hiddenTimer);
+        hiddenTimer = null;
+      }
+      if (blurTimer) {
+        clearTimeout(blurTimer);
+        blurTimer = null;
       }
     }
 
+    function handleVisibility() {
+      if (document.hidden) {
+        // Grace period 1.2 detik agar overlay sistem/notifikasi singkat tidak false positive
+        if (hiddenTimer) clearTimeout(hiddenTimer);
+        hiddenTimer = setTimeout(() => {
+          if (document.hidden) {
+            recordViolation("pindah_tab", "Berpindah tab atau keluar dari browser");
+          }
+        }, 1200);
+      } else {
+        clearPendingTimers();
+      }
+    }
+
+    function handleWindowFocus() {
+      clearPendingTimers();
+    }
+
     function handleWindowBlur() {
-      // Tunda sedikit agar klik elemen form/select internal tidak false positive
-      setTimeout(() => {
+      // Pada HP/perangkat sentuh, notifikasi pop-up (WA/SMS/baterai/dropdown select) memicu
+      // window.blur tanpa menyembunyikan halaman (document.hidden === false).
+      // Jangan catat pelanggaran dari blur semata di HP; perpindahan aplikasi asli di HP
+      // tetap tertangkap akurat oleh visibilitychange (document.hidden === true).
+      if (isTouchDevice) return;
+
+      // Pada desktop/PC lab, beri grace period 1.8 detik agar notifikasi sistem Windows tidak false positive
+      if (blurTimer) clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
         if (!document.hasFocus() && !document.hidden) {
           recordViolation(
             "pindah_tab",
             "Berpindah ke aplikasi / jendela lain (kehilangan fokus)"
           );
         }
-      }, 250);
+      }, 1800);
     }
 
     function handleFullscreenChange() {
@@ -241,6 +279,7 @@ export function useExamAntiCheat({
     }
 
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleWindowFocus);
     window.addEventListener("blur", handleWindowBlur);
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     window.addEventListener("resize", handleResize);
@@ -251,7 +290,9 @@ export function useExamAntiCheat({
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
+      clearPendingTimers();
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("blur", handleWindowBlur);
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
       window.removeEventListener("resize", handleResize);
