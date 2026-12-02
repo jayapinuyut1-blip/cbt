@@ -15,6 +15,7 @@ export type CameraPreset = "isometric" | "top";
 interface Monitoring3DSceneProps {
   seats: MonitoringSeatNode[];
   zones: MonitoringClassZone[];
+  examTitle?: string;
   selectedStudentId: string | null;
   labelMode: "all" | "selected";
   cameraPreset: { kind: CameraPreset; seq: number };
@@ -30,6 +31,9 @@ const STATUS_BADGE_HEX: Record<MonitoringSeatStatus, string> = {
   selesai: "#047857",
 };
 
+const SKIN_TONES = [0xf1c27d, 0xe0ac69, 0xc68642, 0xffdbac];
+const HAIR_TONES = [0x1e293b, 0x27272a, 0x3f2e21, 0x0f172a];
+
 function createTextSprite(
   title: string,
   subtitle: string,
@@ -44,7 +48,6 @@ function createTextSprite(
   if (ctx) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Kartu latar belakang putih bersih dengan border tegas
     const r = 18;
     const w = canvas.width - 12;
     const h = canvas.height - 16;
@@ -52,24 +55,13 @@ function createTextSprite(
     const y = 6;
 
     ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-
+    ctx.roundRect(x, y, w, h, r);
     ctx.fillStyle = highlighted ? "#ffffff" : "rgba(255, 255, 255, 0.94)";
     ctx.fill();
     ctx.lineWidth = highlighted ? 5 : 3;
     ctx.strokeStyle = highlighted ? "#0f172a" : accentColor;
     ctx.stroke();
 
-    // Strip warna status di sisi kiri kartu
     ctx.fillStyle = accentColor;
     ctx.fillRect(x + 12, y + 16, 10, h - 32);
 
@@ -126,16 +118,318 @@ function createZoneSignSprite(kelasName: string, count: number): THREE.Sprite {
   const tex = new THREE.CanvasTexture(canvas);
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(4.6, 0.86, 1);
+  sprite.scale.set(4.4, 0.82, 1);
   return sprite;
 }
 
+function createWhiteboardTexture(
+  kelasName: string,
+  examTitle?: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 280;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Garis aksen atas papan tulis
+    ctx.fillStyle = "#0f2b5b";
+    ctx.fillRect(0, 0, canvas.width, 28);
+    ctx.fillStyle = "#eab308";
+    ctx.fillRect(0, 28, canvas.width, 6);
+
+    ctx.fillStyle = "#1e3a8a";
+    ctx.font = "700 24px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("RUANG UJIAN CBT SMKN 3 KOTAMOBAGU", 320, 82);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "700 28px system-ui, -apple-system, sans-serif";
+    const kLabel =
+      kelasName.length > 32 ? `${kelasName.slice(0, 30)}..` : kelasName;
+    ctx.fillText(kLabel, 320, 134);
+
+    if (examTitle) {
+      ctx.fillStyle = "#334155";
+      ctx.font = "600 21px system-ui, -apple-system, sans-serif";
+      const eLabel =
+        examTitle.length > 42 ? `${examTitle.slice(0, 40)}..` : examTitle;
+      ctx.fillText(eLabel, 320, 178);
+    }
+
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 18px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Harap tenang dan kerjakan secara mandiri", 320, 228);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createClockTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(64, 64, 58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#1e293b";
+    ctx.stroke();
+
+    // Jarum jam
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(64, 64);
+    ctx.lineTo(64, 28);
+    ctx.stroke();
+
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(64, 64);
+    ctx.lineTo(90, 56);
+    ctx.stroke();
+
+    ctx.fillStyle = "#e11d48";
+    ctx.beginPath();
+    ctx.arc(64, 64, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createProctorTagSprite(): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 240;
+  canvas.height = 68;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#0f2b5b";
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 224, 52, 14);
+    ctx.fill();
+    ctx.strokeStyle = "#eab308";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 22px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Pengawas Ruang", 120, 42);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(1.5, 0.42, 1);
+  sprite.renderOrder = 15;
+  return sprite;
+}
+
+interface PersonAssets {
+  headGeo: THREE.SphereGeometry;
+  hairCapGeo: THREE.SphereGeometry;
+  torsoGeo: THREE.BoxGeometry;
+  armGeo: THREE.CylinderGeometry;
+  legGeo: THREE.CylinderGeometry;
+  clipboardGeo: THREE.BoxGeometry;
+  whiteShirtMat: THREE.MeshStandardMaterial;
+  idleShirtMat: THREE.MeshStandardMaterial;
+  pantsMat: THREE.MeshStandardMaterial;
+  proctorBlazerMat: THREE.MeshStandardMaterial;
+  proctorPantsMat: THREE.MeshStandardMaterial;
+  clipboardMat: THREE.MeshStandardMaterial;
+  skinMats: THREE.MeshStandardMaterial[];
+  hairMats: THREE.MeshStandardMaterial[];
+}
+
 /**
- * Kanvas WebGL Three.js bertema terang bersih untuk memantau kursi ujian secara live 3D.
+ * Membangun karakter manusia 3D ringan (Siswa atau Pengawas) dari geometri bersama.
+ */
+function createPersonMesh(params: {
+  assets: PersonAssets;
+  role: "student" | "proctor";
+  status?: MonitoringSeatStatus;
+  variantIdx?: number;
+}): THREE.Group {
+  const { assets, role, status = "mengerjakan", variantIdx = 0 } = params;
+  const person = new THREE.Group();
+
+  const skinMat = assets.skinMats[variantIdx % assets.skinMats.length];
+  const hairMat = assets.hairMats[variantIdx % assets.hairMats.length];
+
+  if (role === "proctor") {
+    // Pengawas berdiri tegak memakai blazer navy, memegang papan jalan di tangan
+    const leftLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
+    leftLeg.position.set(-0.1, 0.38, 0);
+    leftLeg.castShadow = true;
+    person.add(leftLeg);
+
+    const rightLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
+    rightLeg.position.set(0.1, 0.38, 0);
+    rightLeg.castShadow = true;
+    person.add(rightLeg);
+
+    const torso = new THREE.Mesh(assets.torsoGeo, assets.proctorBlazerMat);
+    torso.position.set(0, 1.0, 0);
+    torso.scale.set(1.08, 1.08, 1.05);
+    torso.castShadow = true;
+    person.add(torso);
+
+    const leftArm = new THREE.Mesh(assets.armGeo, assets.proctorBlazerMat);
+    leftArm.position.set(-0.27, 0.96, 0.06);
+    leftArm.rotation.x = -0.35;
+    person.add(leftArm);
+
+    const rightArm = new THREE.Mesh(assets.armGeo, assets.proctorBlazerMat);
+    rightArm.position.set(0.25, 0.98, 0.22);
+    rightArm.rotation.x = -1.05;
+    person.add(rightArm);
+
+    // Papan jalan / tablet pengawas di tangan kanan
+    const board = new THREE.Mesh(assets.clipboardGeo, assets.clipboardMat);
+    board.position.set(0.16, 0.95, 0.42);
+    board.rotation.x = -0.5;
+    person.add(board);
+
+    const head = new THREE.Mesh(assets.headGeo, skinMat);
+    head.position.set(0, 1.48, 0);
+    head.castShadow = true;
+    person.add(head);
+
+    const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
+    hair.position.set(0, 1.52, -0.02);
+    person.add(hair);
+
+    return person;
+  }
+
+  // Siswa: jika 'belum', berdiri tenang di belakang kursi; jika sudah mulai, duduk di kursi
+  const isStanding = status === "belum";
+  const shirtMat = isStanding ? assets.idleShirtMat : assets.whiteShirtMat;
+
+  if (isStanding) {
+    const leftLeg = new THREE.Mesh(assets.legGeo, assets.pantsMat);
+    leftLeg.position.set(-0.09, 0.36, 0);
+    leftLeg.castShadow = true;
+    person.add(leftLeg);
+
+    const rightLeg = new THREE.Mesh(assets.legGeo, assets.pantsMat);
+    rightLeg.position.set(0.09, 0.36, 0);
+    rightLeg.castShadow = true;
+    person.add(rightLeg);
+
+    const torso = new THREE.Mesh(assets.torsoGeo, shirtMat);
+    torso.position.set(0, 0.96, 0);
+    torso.castShadow = true;
+    person.add(torso);
+
+    const leftArm = new THREE.Mesh(assets.armGeo, shirtMat);
+    leftArm.position.set(-0.25, 0.92, 0);
+    person.add(leftArm);
+
+    const rightArm = new THREE.Mesh(assets.armGeo, shirtMat);
+    rightArm.position.set(0.25, 0.92, 0);
+    person.add(rightArm);
+
+    const head = new THREE.Mesh(assets.headGeo, skinMat);
+    head.position.set(0, 1.4, 0);
+    head.castShadow = true;
+    person.add(head);
+
+    const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
+    hair.position.set(0, 1.44, 0.02);
+    person.add(hair);
+  } else {
+    // Duduk di kursi menghadap ke arah depan (-Z di lokal grup siswa jika sudah diputar PI)
+    // Kaki tertekuk duduk
+    const leftThigh = new THREE.Mesh(assets.legGeo, assets.pantsMat);
+    leftThigh.position.set(-0.09, 0.48, 0.14);
+    leftThigh.rotation.x = Math.PI / 2;
+    leftThigh.scale.set(0.95, 0.65, 0.95);
+    person.add(leftThigh);
+
+    const rightThigh = new THREE.Mesh(assets.legGeo, assets.pantsMat);
+    rightThigh.position.set(0.09, 0.48, 0.14);
+    rightThigh.rotation.x = Math.PI / 2;
+    rightThigh.scale.set(0.95, 0.65, 0.95);
+    person.add(rightThigh);
+
+    const leftShin = new THREE.Mesh(assets.legGeo, assets.pantsMat);
+    leftShin.position.set(-0.09, 0.24, 0.3);
+    leftShin.scale.set(0.9, 0.68, 0.9);
+    person.add(leftShin);
+
+    const rightShin = new THREE.Mesh(assets.legGeo, assets.pantsMat);
+    rightShin.position.set(0.09, 0.24, 0.3);
+    rightShin.scale.set(0.9, 0.68, 0.9);
+    person.add(rightShin);
+
+    const torso = new THREE.Mesh(assets.torsoGeo, shirtMat);
+    torso.position.set(0, 0.78, 0);
+    if (status === "mengerjakan") {
+      torso.rotation.x = 0.08; // Sedikit condong fokus menatap layar
+    }
+    torso.castShadow = true;
+    person.add(torso);
+
+    const leftArm = new THREE.Mesh(assets.armGeo, shirtMat);
+    const rightArm = new THREE.Mesh(assets.armGeo, shirtMat);
+    if (status === "terkunci") {
+      // Kedua lengan sedikit terangkat sebagai tanda layar terkunci / angkat tangan
+      leftArm.position.set(-0.26, 0.95, 0.12);
+      leftArm.rotation.set(-2.2, 0, -0.25);
+      rightArm.position.set(0.26, 0.95, 0.12);
+      rightArm.rotation.set(-2.2, 0, 0.25);
+    } else if (status === "selesai") {
+      // Duduk santai setelah selesai
+      leftArm.position.set(-0.25, 0.72, 0.04);
+      leftArm.rotation.x = -0.35;
+      rightArm.position.set(0.25, 0.72, 0.04);
+      rightArm.rotation.x = -0.35;
+    } else {
+      // Tangan menjulur ke meja / keyboard
+      leftArm.position.set(-0.23, 0.78, 0.22);
+      leftArm.rotation.x = -1.15;
+      rightArm.position.set(0.23, 0.78, 0.22);
+      rightArm.rotation.x = -1.15;
+    }
+    person.add(leftArm);
+    person.add(rightArm);
+
+    const head = new THREE.Mesh(assets.headGeo, skinMat);
+    head.position.set(0, 1.2, 0.02);
+    head.castShadow = true;
+    person.add(head);
+
+    const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
+    hair.position.set(0, 1.24, 0);
+    person.add(hair);
+  }
+
+  return person;
+}
+
+/**
+ * Kanvas WebGL Three.js bertema terang bersih dengan suasana dalam ruang kelas nyata,
+ * karakter siswa di depan setiap meja, serta pengawas ruang.
  */
 export default function Monitoring3DScene({
   seats,
   zones,
+  examTitle,
   selectedStudentId,
   labelMode,
   cameraPreset,
@@ -163,14 +457,17 @@ export default function Monitoring3DScene({
   const onSelectRef = useRef(onSelectStudent);
   onSelectRef.current = onSelectStudent;
 
-  // Inisialisasi renderer, kamera, pencahayaan terang, dan controls sekali saja
+  // Inisialisasi renderer, kamera, pencahayaan kelas terang, dan controls
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: "high-performance",
+      });
     } catch {
       setWebglError(true);
       return;
@@ -184,32 +481,32 @@ export default function Monitoring3DScene({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf4f6fb);
-    scene.fog = new THREE.Fog(0xf4f6fb, 42, 95);
+    scene.background = new THREE.Color(0xf1f5f9);
+    scene.fog = new THREE.Fog(0xf1f5f9, 48, 110);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
       45,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
       0.1,
-      200
+      220
     );
-    camera.position.set(16, 15, 20);
+    camera.position.set(17, 14, 21);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.minDistance = 4;
-    controls.maxDistance = 65;
+    controls.maxDistance = 68;
     controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    controls.target.set(0, 0.6, 0);
+    controls.target.set(0, 0.8, 0);
     controlsRef.current = controls;
 
-    // Lantai & Grid arsitektural terang
-    const floorGeo = new THREE.PlaneGeometry(160, 160);
+    // Lantai luar & grid bangunan sekolah
+    const floorGeo = new THREE.PlaneGeometry(180, 180);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xeef2f7,
+      color: 0xe2e8f0,
       roughness: 0.95,
       metalness: 0.0,
     });
@@ -219,32 +516,32 @@ export default function Monitoring3DScene({
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const grid = new THREE.GridHelper(120, 60, 0xcbd5e1, 0xe2e8f0);
+    const grid = new THREE.GridHelper(140, 70, 0xcbd5e1, 0xdbe3ee);
     grid.position.y = -0.01;
     scene.add(grid);
 
-    // Pencahayaan studio terang & lembut
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.05);
+    // Pencahayaan ruang kelas pagi hari (hangat & merata)
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.12);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffffff, 1.1);
-    sun.position.set(18, 28, 16);
+    const sun = new THREE.DirectionalLight(0xfffdf8, 1.08);
+    sun.position.set(20, 30, 18);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 1024;
     sun.shadow.mapSize.height = 1024;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 85;
-    sun.shadow.camera.left = -28;
-    sun.shadow.camera.right = 28;
-    sun.shadow.camera.top = 28;
-    sun.shadow.camera.bottom = -28;
+    sun.shadow.camera.far = 90;
+    sun.shadow.camera.left = -32;
+    sun.shadow.camera.right = 32;
+    sun.shadow.camera.top = 32;
+    sun.shadow.camera.bottom = -32;
     scene.add(sun);
 
     const dynamicGroup = new THREE.Group();
     scene.add(dynamicGroup);
     dynamicGroupRef.current = dynamicGroup;
 
-    // Interaksi klik / tap memilih meja siswa (bedakan tap cepat dengan drag kamera)
+    // Interaksi klik / tap memilih meja siswa
     const raycaster = new THREE.Raycaster();
     const pointerDownPos = { x: 0, y: 0 };
 
@@ -337,13 +634,11 @@ export default function Monitoring3DScene({
     };
   }, []);
 
-  // Bangun ulang objek zona kelas & meja siswa tiap kali data monitoring diperbarui
+  // Bangun ulang ruang kelas nyata, pengawas, dan seluruh siswa
   useEffect(() => {
     const group = dynamicGroupRef.current;
     if (!group) return;
 
-    // Bersihkan resource lama agar memori WebGL tetap bersih saat auto-refresh
-    const disposables: Array<{ dispose?: () => void }> = [];
     while (group.children.length > 0) {
       const child = group.children[0];
       group.remove(child);
@@ -353,13 +648,17 @@ export default function Monitoring3DScene({
         const mat = mesh.material;
         if (Array.isArray(mat)) {
           mat.forEach((m) => {
-            const spr = m as THREE.SpriteMaterial;
-            spr.map?.dispose();
+            const sm = m as THREE.SpriteMaterial;
+            const std = m as THREE.MeshStandardMaterial;
+            sm.map?.dispose();
+            std.map?.dispose();
             m.dispose();
           });
         } else if (mat) {
-          const spr = mat as THREE.SpriteMaterial;
-          spr.map?.dispose();
+          const sm = mat as THREE.SpriteMaterial;
+          const std = mat as THREE.MeshStandardMaterial;
+          sm.map?.dispose();
+          std.map?.dispose();
           mat.dispose();
         }
       });
@@ -368,28 +667,40 @@ export default function Monitoring3DScene({
     hitMeshesRef.current = [];
     seatPositionsRef.current = new Map();
 
-    // Geometri bersama untuk seluruh meja (hemat memori)
+    // Geometri bersama meja, kursi, dan monitor
     const deskTopGeo = new THREE.BoxGeometry(1.5, 0.08, 0.85);
     const deskLegGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.72, 8);
     const monitorFrameGeo = new THREE.BoxGeometry(0.68, 0.44, 0.05);
     const monitorScreenGeo = new THREE.PlaneGeometry(0.6, 0.36);
     const monitorStandGeo = new THREE.CylinderGeometry(0.03, 0.06, 0.16, 8);
-    const chairSeatGeo = new THREE.BoxGeometry(0.56, 0.07, 0.52);
+    const chairSeatGeo = new THREE.BoxGeometry(0.54, 0.06, 0.5);
+    const chairBackGeo = new THREE.BoxGeometry(0.52, 0.44, 0.06);
+    const chairLegGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.44, 6);
     const progressBgGeo = new THREE.BoxGeometry(0.14, 1.0, 0.14);
     const beaconGeo = new THREE.CylinderGeometry(0.09, 0.13, 1.55, 12);
     const ringGeo = new THREE.RingGeometry(1.05, 1.24, 32);
 
-    disposables.push(
-      deskTopGeo,
-      deskLegGeo,
-      monitorFrameGeo,
-      monitorScreenGeo,
-      monitorStandGeo,
-      chairSeatGeo,
-      progressBgGeo,
-      beaconGeo,
-      ringGeo
-    );
+    // Aset geometri & material karakter manusia (Siswa + Pengawas)
+    const personAssets: PersonAssets = {
+      headGeo: new THREE.SphereGeometry(0.16, 16, 14),
+      hairCapGeo: new THREE.SphereGeometry(0.168, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      torsoGeo: new THREE.BoxGeometry(0.38, 0.48, 0.22),
+      armGeo: new THREE.CylinderGeometry(0.055, 0.05, 0.42, 10),
+      legGeo: new THREE.CylinderGeometry(0.068, 0.058, 0.7, 10),
+      clipboardGeo: new THREE.BoxGeometry(0.28, 0.03, 0.36),
+      whiteShirtMat: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 }),
+      idleShirtMat: new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.8 }),
+      pantsMat: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 }),
+      proctorBlazerMat: new THREE.MeshStandardMaterial({ color: 0x0f2b5b, roughness: 0.55 }),
+      proctorPantsMat: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }),
+      clipboardMat: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.4 }),
+      skinMats: SKIN_TONES.map(
+        (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 })
+      ),
+      hairMats: HAIR_TONES.map(
+        (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 })
+      ),
+    };
 
     const deskTopMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -412,45 +723,172 @@ export default function Monitoring3DScene({
       side: THREE.DoubleSide,
     });
 
-    // 1. Render zona lantai tiap kelas & papan nama di depan zona
-    for (const z of zones) {
-      const w = Math.max(3, z.bounds.maxX - z.bounds.minX);
-      const d = Math.max(3, z.bounds.maxZ - z.bounds.minZ);
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.9,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.7,
+    });
+    const windowGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0xe0f2fe,
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.65,
+      roughness: 0.15,
+    });
 
-      const zoneGeo = new THREE.BoxGeometry(w, 0.05, d);
+    // 1. Render latar ruang kelas nyata + papan tulis + jendela + Pengawas Ruang
+    for (const z of zones) {
+      const roomWidth = Math.max(5.5, z.bounds.maxX - z.bounds.minX + 1.4);
+      const roomDepth = Math.max(5.2, z.bounds.maxZ - z.bounds.minZ + 1.9);
+      const roomCenterX = z.center.x;
+      const roomCenterZ = z.center.z - 0.35;
+
+      // Lantai keramik ruang kelas
+      const zoneGeo = new THREE.BoxGeometry(roomWidth, 0.06, roomDepth);
       const zoneMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.85,
+        color: 0xfefefe,
+        roughness: 0.78,
       });
       const zonePlate = new THREE.Mesh(zoneGeo, zoneMat);
-      zonePlate.position.set(z.center.x, 0.025, z.center.z);
+      zonePlate.position.set(roomCenterX, 0.03, roomCenterZ);
       zonePlate.receiveShadow = true;
       group.add(zonePlate);
 
       const borderGeo = new THREE.EdgesGeometry(zoneGeo);
-      const borderMat = new THREE.LineBasicMaterial({ color: 0xcbd5e1 });
+      const borderMat = new THREE.LineBasicMaterial({ color: 0x94a3b8 });
       const border = new THREE.LineSegments(borderGeo, borderMat);
       border.position.copy(zonePlate.position);
       group.add(border);
 
-      // Papan nama kelas di sisi depan zona
+      // Dinding Depan Kelas (berisi papan tulis whiteboard + jam dinding)
+      const frontWallZ = roomCenterZ - roomDepth / 2;
+      const frontWallGeo = new THREE.BoxGeometry(roomWidth, 3.05, 0.16);
+      const frontWall = new THREE.Mesh(frontWallGeo, wallMat);
+      frontWall.position.set(roomCenterX, 1.525, frontWallZ);
+      frontWall.receiveShadow = true;
+      frontWall.castShadow = true;
+      group.add(frontWall);
+
+      // Plint bawah dinding depan
+      const plinthGeo = new THREE.BoxGeometry(roomWidth + 0.02, 0.14, 0.19);
+      const plinth = new THREE.Mesh(plinthGeo, trimMat);
+      plinth.position.set(roomCenterX, 0.09, frontWallZ);
+      group.add(plinth);
+
+      // Papan Tulis Whiteboard besar di dinding depan
+      const wbWidth = Math.min(roomWidth * 0.62, 5.2);
+      const wbHeight = 1.65;
+      const wbFrameGeo = new THREE.BoxGeometry(wbWidth + 0.14, wbHeight + 0.14, 0.06);
+      const wbFrame = new THREE.Mesh(wbFrameGeo, trimMat);
+      wbFrame.position.set(roomCenterX, 1.75, frontWallZ + 0.1);
+      group.add(wbFrame);
+
+      const wbPlaneGeo = new THREE.PlaneGeometry(wbWidth, wbHeight);
+      const wbTex = createWhiteboardTexture(z.kelasName, examTitle);
+      const wbMat = new THREE.MeshStandardMaterial({
+        map: wbTex,
+        roughness: 0.35,
+      });
+      const whiteboard = new THREE.Mesh(wbPlaneGeo, wbMat);
+      whiteboard.position.set(roomCenterX, 1.75, frontWallZ + 0.135);
+      group.add(whiteboard);
+
+      // Jam Dinding bulat di sisi kanan atas papan tulis (jika dinding cukup lebar)
+      if (roomWidth >= 7.2) {
+        const clockGeo = new THREE.CircleGeometry(0.28, 24);
+        const clockMat = new THREE.MeshStandardMaterial({
+          map: createClockTexture(),
+          roughness: 0.4,
+        });
+        const wallClock = new THREE.Mesh(clockGeo, clockMat);
+        wallClock.position.set(
+          roomCenterX + wbWidth / 2 + 0.65,
+          2.45,
+          frontWallZ + 0.1
+        );
+        group.add(wallClock);
+      }
+
+      // Dinding Samping Kiri dengan Jendela Kaca Terang (sudut kanan tetap terbuka agar kamera jelas)
+      const leftWallX = roomCenterX - roomWidth / 2;
+      const leftWallLowerGeo = new THREE.BoxGeometry(0.16, 1.05, roomDepth);
+      const leftWallLower = new THREE.Mesh(leftWallLowerGeo, wallMat);
+      leftWallLower.position.set(leftWallX, 0.525, roomCenterZ);
+      leftWallLower.receiveShadow = true;
+      group.add(leftWallLower);
+
+      const leftWallTopGeo = new THREE.BoxGeometry(0.16, 0.45, roomDepth);
+      const leftWallTop = new THREE.Mesh(leftWallTopGeo, wallMat);
+      leftWallTop.position.set(leftWallX, 2.825, roomCenterZ);
+      group.add(leftWallTop);
+
+      // Jendela kaca sepanjang dinding kiri + pilar pembatas jendela
+      const glassPaneGeo = new THREE.BoxGeometry(0.05, 1.55, Math.max(1.2, roomDepth - 0.6));
+      const glassPane = new THREE.Mesh(glassPaneGeo, windowGlassMat);
+      glassPane.position.set(leftWallX, 1.825, roomCenterZ);
+      group.add(glassPane);
+
+      const pillarCount = Math.max(2, Math.floor(roomDepth / 2.6) + 1);
+      const pillarGeo = new THREE.BoxGeometry(0.18, 1.6, 0.16);
+      for (let pIdx = 0; pIdx < pillarCount; pIdx++) {
+        const pz =
+          roomCenterZ -
+          roomDepth / 2 +
+          0.1 +
+          (pIdx * (roomDepth - 0.2)) / Math.max(1, pillarCount - 1);
+        const pillar = new THREE.Mesh(pillarGeo, wallMat);
+        pillar.position.set(leftWallX, 1.825, pz);
+        pillar.castShadow = true;
+        group.add(pillar);
+      }
+
+      // Papan nama zona kelas di atas dinding depan
       const sign = createZoneSignSprite(z.kelasName, z.seatCount);
-      sign.position.set(z.center.x, 2.3, z.bounds.minZ - 0.65);
+      sign.position.set(roomCenterX, 3.65, frontWallZ);
       group.add(sign);
 
-      // Meja Pengawas kecil di depan setiap zona kelas
+      // Meja Pengawas & Kursi Pengawas di bagian depan kelas
+      const proctorDeskZ = z.bounds.minZ + 0.18;
       const proctorDesk = new THREE.Mesh(
         deskTopGeo,
-        new THREE.MeshStandardMaterial({ color: 0x0f2b5b, roughness: 0.5 })
+        new THREE.MeshStandardMaterial({ color: 0x0f2b5b, roughness: 0.45 })
       );
-      proctorDesk.position.set(z.center.x, 0.76, z.bounds.minZ + 0.35);
-      proctorDesk.scale.set(1.25, 1, 0.85);
+      proctorDesk.position.set(roomCenterX, 0.76, proctorDeskZ);
+      proctorDesk.scale.set(1.3, 1, 0.88);
       proctorDesk.castShadow = true;
       group.add(proctorDesk);
+
+      for (const [lx, lz] of [
+        [-0.82, -0.28],
+        [0.82, -0.28],
+        [-0.82, 0.28],
+        [0.82, 0.28],
+      ] as Array<[number, number]>) {
+        const leg = new THREE.Mesh(deskLegGeo, legMat);
+        leg.position.set(roomCenterX + lx, 0.36, proctorDeskZ + lz);
+        group.add(leg);
+      }
+
+      // Karakter Pengawas Ruang berdiri di belakang meja pengawas menghadap ke siswa (+Z)
+      const proctorPerson = createPersonMesh({
+        assets: personAssets,
+        role: "proctor",
+        variantIdx: 1,
+      });
+      proctorPerson.position.set(roomCenterX, 0.04, proctorDeskZ - 0.58);
+      group.add(proctorPerson);
+
+      const proctorTag = createProctorTagSprite();
+      proctorTag.position.set(roomCenterX, 2.05, proctorDeskZ - 0.58);
+      group.add(proctorTag);
     }
 
-    // 2. Render tiap meja siswa + monitor + indikator progres 3D
-    for (const seat of seats) {
+    // 2. Render tiap meja siswa + kursi + karakter siswa 3D + monitor + progres
+    seats.forEach((seat, idx) => {
       const isSelected = seat.student.id === selectedStudentId;
       const meta = SEAT_STATUS_META[seat.status];
 
@@ -459,10 +897,10 @@ export default function Monitoring3DScene({
       deskGroup.userData = { studentId: seat.student.id };
       seatPositionsRef.current.set(
         seat.student.id,
-        new THREE.Vector3(seat.position.x, 0.8, seat.position.z)
+        new THREE.Vector3(seat.position.x, 0.9, seat.position.z)
       );
 
-      // Alas meja (diwarnai sesuai status apabila sedang terpilih atau terkunci)
+      // Alas meja
       const topMat = isSelected
         ? new THREE.MeshStandardMaterial({ color: 0xeff6ff, roughness: 0.4 })
         : deskTopMat;
@@ -473,13 +911,12 @@ export default function Monitoring3DScene({
       deskGroup.add(top);
 
       // 4 Kaki meja
-      const legOffsets: Array<[number, number]> = [
+      for (const [lx, lz] of [
         [-0.65, -0.34],
         [0.65, -0.34],
         [-0.65, 0.34],
         [0.65, 0.34],
-      ];
-      for (const [lx, lz] of legOffsets) {
+      ] as Array<[number, number]>) {
         const leg = new THREE.Mesh(deskLegGeo, legMat);
         leg.position.set(lx, 0.36, lz);
         deskGroup.add(leg);
@@ -505,13 +942,46 @@ export default function Monitoring3DScene({
       screen.position.set(0, 1.12, -0.123);
       deskGroup.add(screen);
 
-      // Kursi siswa
+      // Kursi siswa lengkap (dudukan + sandaran + kaki kursi)
       const chair = new THREE.Mesh(chairSeatGeo, chairMat);
       chair.position.set(0, 0.44, 0.56);
       chair.castShadow = true;
       deskGroup.add(chair);
 
-      // Batang progres vertikal di kanan meja (tinggi 0.08..1.25 sesuai jawaban terjawab)
+      const chairBack = new THREE.Mesh(chairBackGeo, chairMat);
+      chairBack.position.set(0, 0.69, 0.8);
+      chairBack.castShadow = true;
+      deskGroup.add(chairBack);
+
+      for (const [cx, cz] of [
+        [-0.22, 0.36],
+        [0.22, 0.36],
+        [-0.22, 0.76],
+        [0.22, 0.76],
+      ] as Array<[number, number]>) {
+        const cLeg = new THREE.Mesh(chairLegGeo, legMat);
+        cLeg.position.set(cx, 0.22, cz);
+        deskGroup.add(cLeg);
+      }
+
+      // Karakter Siswa 3D di depan meja (menghadap monitor pada -Z)
+      const studentAvatar = createPersonMesh({
+        assets: personAssets,
+        role: "student",
+        status: seat.status,
+        variantIdx: idx,
+      });
+      studentAvatar.rotation.y = Math.PI;
+      if (seat.status === "belum") {
+        // Berdiri tenang tepat di samping belakang kursi sebelum ujian dimulai
+        studentAvatar.position.set(0.36, 0.04, 0.86);
+      } else {
+        // Duduk di kursi menghadap ke meja/monitor
+        studentAvatar.position.set(0, 0.04, 0.54);
+      }
+      deskGroup.add(studentAvatar);
+
+      // Batang progres vertikal di kanan meja
       const barBg = new THREE.Mesh(
         progressBgGeo,
         new THREE.MeshStandardMaterial({
@@ -534,7 +1004,7 @@ export default function Monitoring3DScene({
       barFill.position.set(0.62, 0.78 + fillHeight / 2, -0.15);
       deskGroup.add(barFill);
 
-      // Suar vertikal merah di meja yang TERKUNCI agar pengawas langsung melihat dari jauh
+      // Suar vertikal merah di meja yang TERKUNCI
       if (seat.status === "terkunci") {
         const beaconMat = new THREE.MeshStandardMaterial({
           color: 0xe11d48,
@@ -548,20 +1018,16 @@ export default function Monitoring3DScene({
         deskGroup.add(beacon);
       }
 
-      // Cincin fokus di lantai saat kursi dipilih
+      // Cincin fokus di lantai saat dipilih
       if (isSelected) {
         const ring = new THREE.Mesh(ringGeo, selectRingMat);
         ring.rotation.x = -Math.PI / 2;
-        ring.position.set(0, 0.06, 0.05);
+        ring.position.set(0, 0.07, 0.12);
         deskGroup.add(ring);
       }
 
-      // Label nama mengambang (Tampil semua ATAU hanya yang dipilih/terkunci)
-      if (
-        labelMode === "all" ||
-        isSelected ||
-        seat.status === "terkunci"
-      ) {
+      // Label nama mengambang di atas siswa & monitor
+      if (labelMode === "all" || isSelected || seat.status === "terkunci") {
         const firstTwoWords = seat.student.nama
           .trim()
           .split(/\s+/)
@@ -579,51 +1045,83 @@ export default function Monitoring3DScene({
           STATUS_BADGE_HEX[seat.status],
           isSelected
         );
-        label.position.set(0, 2.02, -0.1);
+        label.position.set(0, 2.15, 0.1);
         deskGroup.add(label);
       }
 
       group.add(deskGroup);
       hitMeshesRef.current.push(deskGroup);
-    }
+    });
 
     return () => {
-      disposables.forEach((d) => d.dispose?.());
-      deskTopMat.dispose();
-      legMat.dispose();
-      frameMat.dispose();
-      chairMat.dispose();
-      selectRingMat.dispose();
-    };
-  }, [seats, zones, selectedStudentId, labelMode]);
+      [
+        deskTopGeo,
+        deskLegGeo,
+        monitorFrameGeo,
+        monitorScreenGeo,
+        monitorStandGeo,
+        chairSeatGeo,
+        chairBackGeo,
+        chairLegGeo,
+        progressBgGeo,
+        beaconGeo,
+        ringGeo,
+        personAssets.headGeo,
+        personAssets.hairCapGeo,
+        personAssets.torsoGeo,
+        personAssets.armGeo,
+        personAssets.legGeo,
+        personAssets.clipboardGeo,
+      ].forEach((g) => g.dispose());
 
-  // Animasi perpindahan kamera untuk preset sudut pandang (Isometrik / Tampak Atas)
+      [
+        deskTopMat,
+        legMat,
+        frameMat,
+        chairMat,
+        selectRingMat,
+        wallMat,
+        trimMat,
+        windowGlassMat,
+        personAssets.whiteShirtMat,
+        personAssets.idleShirtMat,
+        personAssets.pantsMat,
+        personAssets.proctorBlazerMat,
+        personAssets.proctorPantsMat,
+        personAssets.clipboardMat,
+        ...personAssets.skinMats,
+        ...personAssets.hairMats,
+      ].forEach((m) => m.dispose());
+    };
+  }, [seats, zones, examTitle, selectedStudentId, labelMode]);
+
+  // Animasi perpindahan kamera untuk preset sudut pandang
   useEffect(() => {
     if (cameraPreset.seq === 0) return;
-    const spread = Math.max(14, zones.length * 7);
+    const spread = Math.max(15, zones.length * 7.2);
     if (cameraPreset.kind === "top") {
       cameraAnimRef.current = {
         active: true,
-        targetPos: new THREE.Vector3(0, spread * 1.15, 0.01),
+        targetPos: new THREE.Vector3(0, spread * 1.18, 0.01),
         targetLook: new THREE.Vector3(0, 0, 0),
       };
     } else {
       cameraAnimRef.current = {
         active: true,
-        targetPos: new THREE.Vector3(spread * 0.72, spread * 0.62, spread * 0.85),
-        targetLook: new THREE.Vector3(0, 0.6, 0),
+        targetPos: new THREE.Vector3(spread * 0.74, spread * 0.58, spread * 0.88),
+        targetLook: new THREE.Vector3(0, 0.8, 0),
       };
     }
   }, [cameraPreset, zones.length]);
 
-  // Terbangkan kamera ke meja siswa tertentu saat dipilih dari pencarian / Next Alert / Log
+  // Terbangkan kamera ke meja siswa tertentu
   useEffect(() => {
     if (!focusRequest) return;
     const pos = seatPositionsRef.current.get(focusRequest.studentId);
     if (!pos) return;
     cameraAnimRef.current = {
       active: true,
-      targetPos: new THREE.Vector3(pos.x + 3.2, 4.4, pos.z + 5.0),
+      targetPos: new THREE.Vector3(pos.x + 3.0, 4.2, pos.z + 4.8),
       targetLook: new THREE.Vector3(pos.x, 1.0, pos.z),
     };
   }, [focusRequest]);

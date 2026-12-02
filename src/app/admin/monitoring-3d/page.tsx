@@ -793,6 +793,7 @@ export default function AdminMonitoring3DPage() {
         <Monitoring3DScene
           seats={sceneData.seats}
           zones={sceneData.zones}
+          examTitle={selectedExam?.judul}
           selectedStudentId={selectedStudentId}
           labelMode={labelMode}
           cameraPreset={cameraPreset}
