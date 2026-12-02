@@ -6,6 +6,8 @@ import {
   evaluateScheduleAlert,
   formatShortDuration,
   IDLE_THRESHOLD_MS,
+  MONITORING_3D_THEMES,
+  normalizeMonitoring3DTheme,
   type MonitoringAttemptLite,
 } from "./monitoring-3d";
 import type { Profile } from "@/types/cbt";
@@ -181,5 +183,13 @@ describe("evaluateScheduleAlert", () => {
   it("memformat durasi singkat dengan benar", () => {
     expect(formatShortDuration(59)).toBe("00:59");
     expect(formatShortDuration(3665)).toBe("1j 01m");
+  });
+
+  it("memvalidasi dan menormalkan pilihan tema ruang 3D", () => {
+    expect(MONITORING_3D_THEMES).toHaveLength(4);
+    expect(normalizeMonitoring3DTheme("lab_kayu")).toBe("lab_kayu");
+    expect(normalizeMonitoring3DTheme("command_dark")).toBe("command_dark");
+    expect(normalizeMonitoring3DTheme("unknown")).toBe("kelas");
+    expect(normalizeMonitoring3DTheme(null)).toBe("kelas");
   });
 });
