@@ -244,14 +244,23 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: authErr.message }, { status: 400 });
       }
 
-      await admin
+      const { data: targetProf } = await admin
         .from("profiles")
         .update({
           wajib_ganti_sandi: true,
           kata_sandi_awal: newPassword,
           active_session_id: null,
         })
-        .eq("id", id);
+        .eq("id", id)
+        .select("username")
+        .maybeSingle();
+
+      if (targetProf?.username) {
+        await admin
+          .from("login_rate_limits")
+          .delete()
+          .ilike("rate_key", `%:${targetProf.username.toLowerCase()}`);
+      }
 
       return NextResponse.json({ ok: true, newPassword });
     }

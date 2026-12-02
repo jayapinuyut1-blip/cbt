@@ -95,9 +95,9 @@ export async function POST(request: NextRequest) {
     ) {
       const { data: activeAttemptRow } = await admin
         .from("attempts")
-        .select("mulai, tambahan_waktu, exams(durasi)")
-        .eq("siswa_id", profile.id)
-        .eq("status", "sedang_mengerjakan")
+        .select("mulai, extra_minutes, exams(durasi)")
+        .eq("student_id", profile.id)
+        .eq("status", "mengerjakan")
         .order("id", { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
           ? {
               mulai: activeAttemptRow.mulai,
               durasiMenit,
-              tambahanWaktuMenit: activeAttemptRow.tambahan_waktu,
+              tambahanWaktuMenit: activeAttemptRow.extra_minutes,
             }
           : null,
       });
