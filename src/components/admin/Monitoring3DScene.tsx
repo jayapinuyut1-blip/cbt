@@ -4,10 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
+  getAsnProctorUniform,
+  inferStudentGender,
   SEAT_STATUS_META,
+  type AsnUniformSpec,
   type MonitoringClassZone,
   type MonitoringSeatNode,
   type MonitoringSeatStatus,
+  type PersonGender,
 } from "@/lib/monitoring-3d";
 
 export type CameraPreset = "isometric" | "top";
@@ -32,7 +36,7 @@ const STATUS_BADGE_HEX: Record<MonitoringSeatStatus, string> = {
 };
 
 const SKIN_TONES = [0xf1c27d, 0xe0ac69, 0xc68642, 0xffdbac];
-const HAIR_TONES = [0x1e293b, 0x27272a, 0x3f2e21, 0x0f172a];
+const HAIR_TONES = [0x1c1917, 0x27272a, 0x3b2a1e, 0x0f172a];
 
 interface ThemePalette3D {
   canvasHex: string;
@@ -44,77 +48,335 @@ interface ThemePalette3D {
 function readActiveCbtPalette(): ThemePalette3D {
   if (typeof window === "undefined") {
     return {
-      canvasHex: "#f4f6fb",
-      primaryHex: "#0f2b5b",
-      goldHex: "#eab308",
-      accentHex: "#1e3a8a",
+      canvasHex: "#dce8f4",
+      primaryHex: "#1e3a8a",
+      goldHex: "#d97706",
+      accentHex: "#2563eb",
     };
   }
   const styles = getComputedStyle(document.documentElement);
-  const pick = (name: string, fallback: string) => {
-    const val = styles.getPropertyValue(name).trim();
-    return /^#[0-9a-fA-F]{3,8}$/.test(val) ? val : fallback;
-  };
+  const readVar = (name: string, fallback: string) =>
+    styles.getPropertyValue(name).trim() || fallback;
   return {
-    canvasHex: pick("--cbt-bg", "#f4f6fb"),
-    primaryHex: pick("--cbt-exam-top", "#0f2b5b"),
-    goldHex: pick("--cbt-header-accent", "#eab308"),
-    accentHex: pick("--cbt-accent", "#1e3a8a"),
+    canvasHex: "#dce8f4",
+    primaryHex: readVar("--cbt-exam-top", "#1e3a8a"),
+    goldHex: readVar("--cbt-header-accent", "#d97706"),
+    accentHex: readVar("--cbt-accent", "#2563eb"),
   };
+}
+
+/**
+ * Membuat tekstur lantai parket kayu hangat bergaya interior ruang kelas modern.
+ */
+function createWoodParquetTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    ctx.fillStyle = "#b98958";
+    ctx.fillRect(0, 0, 512, 512);
+
+    const plankRows = 8;
+    const plankCols = 3;
+    const rowH = 512 / plankRows;
+    const colW = 512 / plankCols;
+    const tones = ["#b88755", "#c49462", "#ad7c4b", "#c99b6a", "#b3814f", "#be8d5b"];
+
+    for (let r = 0; r < plankRows; r++) {
+      const offsetX = (r % 2) * (colW * 0.5);
+      for (let c = -1; c <= plankCols; c++) {
+        const px = c * colW + offsetX;
+        const py = r * rowH;
+        const tone = tones[(r * 5 + c + 12) % tones.length];
+        ctx.fillStyle = tone;
+        ctx.fillRect(px, py, colW, rowH);
+
+        // Serat kayu halus horizontal
+        ctx.strokeStyle = "rgba(84, 52, 24, 0.14)";
+        ctx.lineWidth = 1;
+        for (let g = 6; g < rowH; g += 9) {
+          ctx.beginPath();
+          ctx.moveTo(px, py + g);
+          ctx.bezierCurveTo(
+            px + colW * 0.35,
+            py + g + ((r + g) % 3) - 1,
+            px + colW * 0.7,
+            py + g - ((c + g) % 3) + 1,
+            px + colW,
+            py + g
+          );
+          ctx.stroke();
+        }
+
+        // Nat antar papan kayu
+        ctx.strokeStyle = "rgba(74, 46, 20, 0.32)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px + 0.5, py + 0.5, colW - 1, rowH - 1);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Tekstur kemeja putih seragam SMK lengkap dengan kerah, dasi abu-abu, dan badge saku.
+ */
+function createSmkShirtTexture(isIdle = false): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    ctx.fillStyle = isIdle ? "#eef2f6" : "#f8fafc";
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Garis kancing tengah
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(61, 18, 6, 110);
+
+    // Kerah kemeja
+    ctx.fillStyle = "#e2e8f0";
+    ctx.beginPath();
+    ctx.moveTo(40, 0);
+    ctx.lineTo(64, 20);
+    ctx.lineTo(88, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Dasi abu-abu khas SMA/SMK
+    ctx.fillStyle = "#64748b";
+    ctx.beginPath();
+    ctx.moveTo(57, 14);
+    ctx.lineTo(71, 14);
+    ctx.lineTo(68, 86);
+    ctx.lineTo(64, 96);
+    ctx.lineTo(60, 86);
+    ctx.closePath();
+    ctx.fill();
+
+    // Saku kiri & badge OSIS kecil
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(78, 34, 24, 26);
+    ctx.fillStyle = "#eab308";
+    ctx.fillRect(85, 41, 10, 10);
+    ctx.fillStyle = "#1d4ed8";
+    ctx.fillRect(87, 43, 6, 6);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Tekstur seragam pengawas ASN sesuai jadwal hari:
+ * Senin-Selasa: PDH Keki | Rabu: Putih Hitam | Kamis: Batik | Jumat: Kostum Sepakbola
+ */
+function createAsnUniformTexture(spec: AsnUniformSpec): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    if (spec.kind === "keki") {
+      ctx.fillStyle = "#b89d6b";
+      ctx.fillRect(0, 0, 256, 256);
+      // Lipatan kancing tengah & kerah PDH
+      ctx.fillStyle = "#a38756";
+      ctx.fillRect(122, 24, 12, 232);
+      // Epaulette bahu
+      ctx.fillStyle = "#8a6f42";
+      ctx.fillRect(0, 0, 62, 18);
+      ctx.fillRect(194, 0, 62, 18);
+      // Dua saku dada PDH + papan nama hitam + pin Korpri emas
+      ctx.fillStyle = "#ab8f5d";
+      ctx.strokeStyle = "#7c6238";
+      ctx.lineWidth = 3;
+      ctx.fillRect(36, 64, 58, 62);
+      ctx.strokeRect(36, 64, 58, 62);
+      ctx.fillRect(162, 64, 58, 62);
+      ctx.strokeRect(162, 64, 58, 62);
+      // Papan nama dada kanan
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(42, 46, 46, 12);
+      // Pin Korpri emas di dada kiri
+      ctx.fillStyle = "#eab308";
+      ctx.beginPath();
+      ctx.arc(190, 50, 8, 0, Math.PI * 2);
+      ctx.fill();
+      // Ikat pinggang bawah
+      ctx.fillStyle = "#292524";
+      ctx.fillRect(0, 232, 256, 24);
+      ctx.fillStyle = "#d97706";
+      ctx.fillRect(114, 234, 28, 20);
+    } else if (spec.kind === "putih_hitam") {
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(122, 26, 12, 230);
+      // Kerah putih rapi
+      ctx.fillStyle = "#cbd5e1";
+      ctx.beginPath();
+      ctx.moveTo(86, 0);
+      ctx.lineTo(128, 34);
+      ctx.lineTo(170, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Papan nama hitam & saku
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(42, 54, 48, 13);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(162, 70, 54, 58);
+      ctx.fillStyle = "#eab308";
+      ctx.beginPath();
+      ctx.arc(189, 54, 8, 0, Math.PI * 2);
+      ctx.fill();
+      // Sabuk hitam
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 234, 256, 22);
+    } else if (spec.kind === "sepakbola") {
+      // Kostum sepakbola bergaris biru-navy dengan aksen kuning emas & nomor dada
+      ctx.fillStyle = "#1d4ed8";
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = "#1e3a8a";
+      for (let x = 0; x < 256; x += 44) {
+        ctx.fillRect(x, 0, 20, 256);
+      }
+      // Garis kerah V-neck & bahu kuning emas
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(0, 0, 256, 14);
+      ctx.beginPath();
+      ctx.moveTo(92, 10);
+      ctx.lineTo(128, 46);
+      ctx.lineTo(164, 10);
+      ctx.lineTo(150, 10);
+      ctx.lineTo(128, 32);
+      ctx.lineTo(106, 10);
+      ctx.closePath();
+      ctx.fill();
+      // Lambang klub / sekolah di dada kiri
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.arc(186, 66, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1e3a8a";
+      ctx.beginPath();
+      ctx.arc(186, 66, 10, 0, Math.PI * 2);
+      ctx.fill();
+      // Garis sponsor & nomor dada/punggung putih
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "900 76px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("10", 128, 178);
+      // List emas bawah jersey
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(0, 238, 256, 18);
+    } else {
+      // Batik ASN motif parang & kawung soga-emas-navy
+      ctx.fillStyle = "#3b2316";
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Motif diagonal parang emas & krem
+      for (let y = -64; y < 320; y += 36) {
+        ctx.strokeStyle = "#d99b38";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(256, y + 84);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#1e3a5f";
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(0, y + 18);
+        ctx.lineTo(256, y + 102);
+        ctx.stroke();
+      }
+
+      // Motif cecek bunga kawung
+      for (let gx = 18; gx < 256; gx += 36) {
+        for (let gy = 18; gy < 256; gy += 36) {
+          ctx.fillStyle = "#f5d796";
+          ctx.beginPath();
+          ctx.arc(gx, gy, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#d97706";
+          ctx.beginPath();
+          ctx.arc(gx + 10, gy + 10, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Kancing tengah batik
+      ctx.fillStyle = "rgba(30, 20, 14, 0.65)";
+      ctx.fillRect(123, 0, 10, 256);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function createTextSprite(
   title: string,
   subtitle: string,
-  accentColor: string,
+  badgeHex: string,
   highlighted: boolean
 ): THREE.Sprite {
   const canvas = document.createElement("canvas");
-  canvas.width = 360;
-  canvas.height = 104;
+  canvas.width = 320;
+  canvas.height = 96;
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    const r = 18;
-    const w = canvas.width - 12;
-    const h = canvas.height - 16;
-    const x = 6;
-    const y = 6;
-
+    ctx.fillStyle = highlighted ? "#eff6ff" : "rgba(255, 255, 255, 0.96)";
+    ctx.strokeStyle = highlighted ? "#1d4ed8" : "#cbd5e1";
+    ctx.lineWidth = highlighted ? 5 : 2.5;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
-    ctx.fillStyle = highlighted ? "#ffffff" : "rgba(255, 255, 255, 0.94)";
+    ctx.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 16);
     ctx.fill();
-    ctx.lineWidth = highlighted ? 5 : 3;
-    ctx.strokeStyle = highlighted ? "#0f172a" : accentColor;
     ctx.stroke();
 
-    ctx.fillStyle = accentColor;
-    ctx.fillRect(x + 12, y + 16, 10, h - 32);
+    ctx.fillStyle = badgeHex;
+    ctx.beginPath();
+    ctx.roundRect(14, 16, 12, canvas.height - 32, 6);
+    ctx.fill();
 
     ctx.fillStyle = "#0f172a";
-    ctx.font = "700 25px system-ui, -apple-system, sans-serif";
-    const clippedTitle =
-      title.length > 21 ? `${title.slice(0, 19).trim()}..` : title;
-    ctx.fillText(clippedTitle, x + 34, y + 40);
+    ctx.font = "700 24px system-ui, -apple-system, sans-serif";
+    ctx.textBaseline = "middle";
+    const safeTitle = title.length > 18 ? `${title.slice(0, 17).trim()}..` : title;
+    ctx.fillText(safeTitle, 38, 36);
 
-    ctx.fillStyle = accentColor;
-    ctx.font = "600 20px system-ui, -apple-system, sans-serif";
-    ctx.fillText(subtitle, x + 34, y + 70);
+    ctx.fillStyle = "#475569";
+    ctx.font = "600 18px system-ui, -apple-system, sans-serif";
+    ctx.fillText(subtitle, 38, 66);
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.needsUpdate = true;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
   const mat = new THREE.SpriteMaterial({
-    map: texture,
+    map: tex,
     transparent: true,
     depthTest: false,
   });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.98, 0.56, 1);
-  sprite.renderOrder = highlighted ? 20 : 10;
+  sprite.scale.set(2.35, 0.72, 1);
+  sprite.renderOrder = 20;
   return sprite;
 }
 
@@ -131,11 +393,11 @@ function createZoneSignSprite(
   if (ctx) {
     ctx.fillStyle = palette.primaryHex;
     ctx.beginPath();
-    ctx.roundRect(8, 8, 496, 80, 18);
+    ctx.roundRect(12, 12, canvas.width - 24, canvas.height - 24, 22);
     ctx.fill();
 
-    ctx.strokeStyle = palette.goldHex;
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+    ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.fillStyle = "#ffffff";
@@ -149,9 +411,10 @@ function createZoneSignSprite(
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(4.4, 0.82, 1);
+  sprite.scale.set(4.2, 0.78, 1);
   return sprite;
 }
 
@@ -169,7 +432,6 @@ function createWhiteboardTexture(
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Garis aksen atas papan tulis mengikuti tema CBT aktif
     ctx.fillStyle = palette.primaryHex;
     ctx.fillRect(0, 0, canvas.width, 28);
     ctx.fillStyle = palette.goldHex;
@@ -200,6 +462,7 @@ function createWhiteboardTexture(
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -218,7 +481,6 @@ function createClockTexture(): THREE.CanvasTexture {
     ctx.strokeStyle = "#1e293b";
     ctx.stroke();
 
-    // Jarum jam
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -238,132 +500,237 @@ function createClockTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
 
-function createProctorTagSprite(palette: ThemePalette3D): THREE.Sprite {
+function createProctorTagSprite(
+  palette: ThemePalette3D,
+  uniformLabel: string
+): THREE.Sprite {
   const canvas = document.createElement("canvas");
-  canvas.width = 240;
-  canvas.height = 68;
+  canvas.width = 320;
+  canvas.height = 72;
   const ctx = canvas.getContext("2d");
   if (ctx) {
     ctx.fillStyle = palette.primaryHex;
     ctx.beginPath();
-    ctx.roundRect(8, 8, 224, 52, 14);
+    ctx.roundRect(8, 8, 304, 56, 14);
     ctx.fill();
     ctx.strokeStyle = palette.goldHex;
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
-    ctx.font = "700 22px system-ui, -apple-system, sans-serif";
+    ctx.font = "700 20px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Pengawas Ruang", 120, 42);
+    ctx.fillText(`Pengawas • ${uniformLabel}`, 160, 43);
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
     depthTest: false,
   });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.5, 0.42, 1);
+  sprite.scale.set(1.95, 0.44, 1);
   sprite.renderOrder = 15;
   return sprite;
+}
+
+/**
+ * Tanaman hias pot hijau bergaya interior modern untuk sudut dan tepi ruangan.
+ */
+function createPottedPlantMesh(assets: {
+  potGeo: THREE.CylinderGeometry;
+  soilGeo: THREE.CylinderGeometry;
+  leafGeo: THREE.ConeGeometry;
+  potMat: THREE.MeshStandardMaterial;
+  soilMat: THREE.MeshStandardMaterial;
+  leafMats: THREE.MeshStandardMaterial[];
+}, scale = 1): THREE.Group {
+  const plant = new THREE.Group();
+
+  const pot = new THREE.Mesh(assets.potGeo, assets.potMat);
+  pot.position.y = 0.28;
+  pot.castShadow = true;
+  pot.receiveShadow = true;
+  plant.add(pot);
+
+  const soil = new THREE.Mesh(assets.soilGeo, assets.soilMat);
+  soil.position.y = 0.54;
+  plant.add(soil);
+
+  // Daun bertingkat membentuk rumpun palem / monstera indoor
+  const leafCount = 9;
+  for (let i = 0; i < leafCount; i++) {
+    const angle = (i / leafCount) * Math.PI * 2 + (i % 2) * 0.2;
+    const tier = i % 3;
+    const leaf = new THREE.Mesh(
+      assets.leafGeo,
+      assets.leafMats[i % assets.leafMats.length]
+    );
+    const height = 0.85 + tier * 0.26;
+    const tilt = 0.28 + tier * 0.14;
+    leaf.position.set(
+      Math.cos(angle) * (0.12 + tier * 0.06),
+      0.56 + height * 0.42,
+      Math.sin(angle) * (0.12 + tier * 0.06)
+    );
+    leaf.scale.set(0.85 + tier * 0.12, height, 0.28);
+    leaf.rotation.y = -angle;
+    leaf.rotation.z = -tilt;
+    leaf.castShadow = true;
+    plant.add(leaf);
+  }
+
+  plant.scale.setScalar(scale);
+  return plant;
 }
 
 interface PersonAssets {
   headGeo: THREE.SphereGeometry;
   hairCapGeo: THREE.SphereGeometry;
+  hijabWrapGeo: THREE.SphereGeometry;
+  hijabDrapeGeo: THREE.ConeGeometry;
   torsoGeo: THREE.BoxGeometry;
   armGeo: THREE.CylinderGeometry;
   legGeo: THREE.CylinderGeometry;
+  standingSkirtGeo: THREE.CylinderGeometry;
+  sittingSkirtGeo: THREE.BoxGeometry;
   clipboardGeo: THREE.BoxGeometry;
-  whiteShirtMat: THREE.MeshStandardMaterial;
-  idleShirtMat: THREE.MeshStandardMaterial;
-  pantsMat: THREE.MeshStandardMaterial;
-  proctorBlazerMat: THREE.MeshStandardMaterial;
+  studentShirtMat: THREE.MeshStandardMaterial;
+  studentIdleShirtMat: THREE.MeshStandardMaterial;
+  studentGreyPantsMat: THREE.MeshStandardMaterial;
+  studentHijabMat: THREE.MeshStandardMaterial;
+  proctorUniformMat: THREE.MeshStandardMaterial;
   proctorPantsMat: THREE.MeshStandardMaterial;
+  proctorHijabMat: THREE.MeshStandardMaterial;
   clipboardMat: THREE.MeshStandardMaterial;
   skinMats: THREE.MeshStandardMaterial[];
   hairMats: THREE.MeshStandardMaterial[];
 }
 
 /**
- * Membangun karakter manusia 3D ringan (Siswa atau Pengawas) dari geometri bersama.
+ * Karakter manusia 3D:
+ * - Siswa SMK seragam putih abu-abu (laki-laki celana abu-abu & rambut pendek;
+ *   perempuan berhijab putih + rok panjang abu-abu).
+ * - Pengawas ASN sesuai jadwal seragam harian (keki, putih hitam, batik, kostum sepakbola)
+ *   dengan pembeda laki-laki & perempuan berhijab.
  */
 function createPersonMesh(params: {
   assets: PersonAssets;
   role: "student" | "proctor";
+  gender: PersonGender;
   status?: MonitoringSeatStatus;
   variantIdx?: number;
 }): THREE.Group {
-  const { assets, role, status = "mengerjakan", variantIdx = 0 } = params;
+  const { assets, role, gender, status = "mengerjakan", variantIdx = 0 } = params;
   const person = new THREE.Group();
 
   const skinMat = assets.skinMats[variantIdx % assets.skinMats.length];
   const hairMat = assets.hairMats[variantIdx % assets.hairMats.length];
+  const isFemale = gender === "P";
+
+  const addHeadAndCrown = (
+    headY: number,
+    headZ: number,
+    hijabMat: THREE.MeshStandardMaterial
+  ) => {
+    const head = new THREE.Mesh(assets.headGeo, skinMat);
+    head.position.set(0, headY, headZ);
+    head.castShadow = true;
+    person.add(head);
+
+    if (isFemale) {
+      // Hijab menutup bagian atas, samping, dan belakang kepala (wajah tetap terlihat ke +Z)
+      const wrap = new THREE.Mesh(assets.hijabWrapGeo, hijabMat);
+      wrap.position.set(0, headY + 0.015, headZ - 0.028);
+      wrap.castShadow = true;
+      person.add(wrap);
+
+      // Juntai kerudung menutup leher, bahu, dan dada atas
+      const drape = new THREE.Mesh(assets.hijabDrapeGeo, hijabMat);
+      drape.position.set(0, headY - 0.19, headZ - 0.01);
+      drape.castShadow = true;
+      person.add(drape);
+    } else {
+      const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
+      hair.position.set(0, headY + 0.04, headZ - 0.01);
+      person.add(hair);
+    }
+  };
 
   if (role === "proctor") {
-    // Pengawas berdiri tegak memakai blazer navy, memegang papan jalan di tangan
-    const leftLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
-    leftLeg.position.set(-0.1, 0.38, 0);
-    leftLeg.castShadow = true;
-    person.add(leftLeg);
+    if (isFemale) {
+      // Pengawas perempuan memakai rok/bawahan seragam ASN + hijab serasi
+      const skirt = new THREE.Mesh(assets.standingSkirtGeo, assets.proctorPantsMat);
+      skirt.position.set(0, 0.38, 0);
+      skirt.scale.set(1.06, 1.05, 1.06);
+      skirt.castShadow = true;
+      person.add(skirt);
+    } else {
+      const leftLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
+      leftLeg.position.set(-0.1, 0.38, 0);
+      leftLeg.castShadow = true;
+      person.add(leftLeg);
 
-    const rightLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
-    rightLeg.position.set(0.1, 0.38, 0);
-    rightLeg.castShadow = true;
-    person.add(rightLeg);
+      const rightLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
+      rightLeg.position.set(0.1, 0.38, 0);
+      rightLeg.castShadow = true;
+      person.add(rightLeg);
+    }
 
-    const torso = new THREE.Mesh(assets.torsoGeo, assets.proctorBlazerMat);
+    const torso = new THREE.Mesh(assets.torsoGeo, assets.proctorUniformMat);
     torso.position.set(0, 1.0, 0);
     torso.scale.set(1.08, 1.08, 1.05);
     torso.castShadow = true;
     person.add(torso);
 
-    const leftArm = new THREE.Mesh(assets.armGeo, assets.proctorBlazerMat);
+    const leftArm = new THREE.Mesh(assets.armGeo, assets.proctorUniformMat);
     leftArm.position.set(-0.27, 0.96, 0.06);
     leftArm.rotation.x = -0.35;
     person.add(leftArm);
 
-    const rightArm = new THREE.Mesh(assets.armGeo, assets.proctorBlazerMat);
+    const rightArm = new THREE.Mesh(assets.armGeo, assets.proctorUniformMat);
     rightArm.position.set(0.25, 0.98, 0.22);
     rightArm.rotation.x = -1.05;
     person.add(rightArm);
 
-    // Papan jalan / tablet pengawas di tangan kanan
     const board = new THREE.Mesh(assets.clipboardGeo, assets.clipboardMat);
     board.position.set(0.16, 0.95, 0.42);
     board.rotation.x = -0.5;
     person.add(board);
 
-    const head = new THREE.Mesh(assets.headGeo, skinMat);
-    head.position.set(0, 1.48, 0);
-    head.castShadow = true;
-    person.add(head);
-
-    const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
-    hair.position.set(0, 1.52, -0.02);
-    person.add(hair);
-
+    addHeadAndCrown(1.48, 0, assets.proctorHijabMat);
     return person;
   }
 
-  // Siswa: jika 'belum', berdiri tenang di belakang kursi; jika sudah mulai, duduk di kursi
+  // Siswa SMK seragam putih abu-abu
   const isStanding = status === "belum";
-  const shirtMat = isStanding ? assets.idleShirtMat : assets.whiteShirtMat;
+  const shirtMat = isStanding
+    ? assets.studentIdleShirtMat
+    : assets.studentShirtMat;
+  const bottomMat = assets.studentGreyPantsMat;
 
   if (isStanding) {
-    const leftLeg = new THREE.Mesh(assets.legGeo, assets.pantsMat);
-    leftLeg.position.set(-0.09, 0.36, 0);
-    leftLeg.castShadow = true;
-    person.add(leftLeg);
+    if (isFemale) {
+      const skirt = new THREE.Mesh(assets.standingSkirtGeo, bottomMat);
+      skirt.position.set(0, 0.36, 0);
+      skirt.castShadow = true;
+      person.add(skirt);
+    } else {
+      const leftLeg = new THREE.Mesh(assets.legGeo, bottomMat);
+      leftLeg.position.set(-0.09, 0.36, 0);
+      leftLeg.castShadow = true;
+      person.add(leftLeg);
 
-    const rightLeg = new THREE.Mesh(assets.legGeo, assets.pantsMat);
-    rightLeg.position.set(0.09, 0.36, 0);
-    rightLeg.castShadow = true;
-    person.add(rightLeg);
+      const rightLeg = new THREE.Mesh(assets.legGeo, bottomMat);
+      rightLeg.position.set(0.09, 0.36, 0);
+      rightLeg.castShadow = true;
+      person.add(rightLeg);
+    }
 
     const torso = new THREE.Mesh(assets.torsoGeo, shirtMat);
     torso.position.set(0, 0.96, 0);
@@ -378,43 +745,48 @@ function createPersonMesh(params: {
     rightArm.position.set(0.25, 0.92, 0);
     person.add(rightArm);
 
-    const head = new THREE.Mesh(assets.headGeo, skinMat);
-    head.position.set(0, 1.4, 0);
-    head.castShadow = true;
-    person.add(head);
-
-    const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
-    hair.position.set(0, 1.44, 0.02);
-    person.add(hair);
+    addHeadAndCrown(1.4, 0, assets.studentHijabMat);
   } else {
-    // Duduk di kursi menghadap ke arah depan (-Z di lokal grup siswa jika sudah diputar PI)
-    // Kaki tertekuk duduk
-    const leftThigh = new THREE.Mesh(assets.legGeo, assets.pantsMat);
-    leftThigh.position.set(-0.09, 0.48, 0.14);
-    leftThigh.rotation.x = Math.PI / 2;
-    leftThigh.scale.set(0.95, 0.65, 0.95);
-    person.add(leftThigh);
+    if (isFemale) {
+      // Rok abu-abu panjang rapi saat duduk
+      const skirtLap = new THREE.Mesh(assets.sittingSkirtGeo, bottomMat);
+      skirtLap.position.set(0, 0.48, 0.14);
+      skirtLap.castShadow = true;
+      person.add(skirtLap);
 
-    const rightThigh = new THREE.Mesh(assets.legGeo, assets.pantsMat);
-    rightThigh.position.set(0.09, 0.48, 0.14);
-    rightThigh.rotation.x = Math.PI / 2;
-    rightThigh.scale.set(0.95, 0.65, 0.95);
-    person.add(rightThigh);
+      const skirtLower = new THREE.Mesh(assets.sittingSkirtGeo, bottomMat);
+      skirtLower.position.set(0, 0.24, 0.28);
+      skirtLower.scale.set(0.95, 2.2, 0.46);
+      skirtLower.castShadow = true;
+      person.add(skirtLower);
+    } else {
+      const leftThigh = new THREE.Mesh(assets.legGeo, bottomMat);
+      leftThigh.position.set(-0.09, 0.48, 0.14);
+      leftThigh.rotation.x = Math.PI / 2;
+      leftThigh.scale.set(0.95, 0.65, 0.95);
+      person.add(leftThigh);
 
-    const leftShin = new THREE.Mesh(assets.legGeo, assets.pantsMat);
-    leftShin.position.set(-0.09, 0.24, 0.3);
-    leftShin.scale.set(0.9, 0.68, 0.9);
-    person.add(leftShin);
+      const rightThigh = new THREE.Mesh(assets.legGeo, bottomMat);
+      rightThigh.position.set(0.09, 0.48, 0.14);
+      rightThigh.rotation.x = Math.PI / 2;
+      rightThigh.scale.set(0.95, 0.65, 0.95);
+      person.add(rightThigh);
 
-    const rightShin = new THREE.Mesh(assets.legGeo, assets.pantsMat);
-    rightShin.position.set(0.09, 0.24, 0.3);
-    rightShin.scale.set(0.9, 0.68, 0.9);
-    person.add(rightShin);
+      const leftShin = new THREE.Mesh(assets.legGeo, bottomMat);
+      leftShin.position.set(-0.09, 0.24, 0.3);
+      leftShin.scale.set(0.9, 0.68, 0.9);
+      person.add(leftShin);
+
+      const rightShin = new THREE.Mesh(assets.legGeo, bottomMat);
+      rightShin.position.set(0.09, 0.24, 0.3);
+      rightShin.scale.set(0.9, 0.68, 0.9);
+      person.add(rightShin);
+    }
 
     const torso = new THREE.Mesh(assets.torsoGeo, shirtMat);
     torso.position.set(0, 0.78, 0);
     if (status === "mengerjakan") {
-      torso.rotation.x = 0.08; // Sedikit condong fokus menatap layar
+      torso.rotation.x = 0.08;
     }
     torso.castShadow = true;
     person.add(torso);
@@ -422,19 +794,16 @@ function createPersonMesh(params: {
     const leftArm = new THREE.Mesh(assets.armGeo, shirtMat);
     const rightArm = new THREE.Mesh(assets.armGeo, shirtMat);
     if (status === "terkunci") {
-      // Kedua lengan sedikit terangkat sebagai tanda layar terkunci / angkat tangan
       leftArm.position.set(-0.26, 0.95, 0.12);
       leftArm.rotation.set(-2.2, 0, -0.25);
       rightArm.position.set(0.26, 0.95, 0.12);
       rightArm.rotation.set(-2.2, 0, 0.25);
     } else if (status === "selesai") {
-      // Duduk santai setelah selesai
       leftArm.position.set(-0.25, 0.72, 0.04);
       leftArm.rotation.x = -0.35;
       rightArm.position.set(0.25, 0.72, 0.04);
       rightArm.rotation.x = -0.35;
     } else {
-      // Tangan menjulur ke meja / keyboard
       leftArm.position.set(-0.23, 0.78, 0.22);
       leftArm.rotation.x = -1.15;
       rightArm.position.set(0.23, 0.78, 0.22);
@@ -443,22 +812,16 @@ function createPersonMesh(params: {
     person.add(leftArm);
     person.add(rightArm);
 
-    const head = new THREE.Mesh(assets.headGeo, skinMat);
-    head.position.set(0, 1.2, 0.02);
-    head.castShadow = true;
-    person.add(head);
-
-    const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
-    hair.position.set(0, 1.24, 0);
-    person.add(hair);
+    addHeadAndCrown(1.2, 0.02, assets.studentHijabMat);
   }
 
   return person;
 }
 
 /**
- * Kanvas WebGL Three.js bertema terang bersih dengan suasana dalam ruang kelas nyata,
- * karakter siswa di depan setiap meja, serta pengawas ruang.
+ * Kanvas WebGL Three.js dengan ruang interior aula kelas modern berlantai parket kayu,
+ * jendela kaca penuh berbingkai hitam, plafon lampu LED, tanaman indoor,
+ * siswa SMK berseragam putih abu-abu (L/P berhijab), serta pengawas ASN sesuai jadwal hari.
  */
 export default function Monitoring3DScene({
   seats,
@@ -475,6 +838,16 @@ export default function Monitoring3DScene({
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const dynamicGroupRef = useRef<THREE.Group | null>(null);
+  const ceilingGroupRef = useRef<THREE.Group | null>(null);
+  const hallMetricsRef = useRef({
+    centerX: 0,
+    centerZ: 0,
+    width: 24,
+    depth: 20,
+    height: 7.2,
+    maxZ: 10,
+  });
+  const hasFramedInitialRef = useRef(false);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const hitMeshesRef = useRef<THREE.Object3D[]>([]);
@@ -491,7 +864,7 @@ export default function Monitoring3DScene({
   const onSelectRef = useRef(onSelectStudent);
   onSelectRef.current = onSelectStudent;
 
-  // Inisialisasi renderer, kamera, pencahayaan kelas terang, dan controls
+  // Inisialisasi renderer, kamera, pencahayaan alami interior, dan OrbitControls
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -511,67 +884,57 @@ export default function Monitoring3DScene({
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    const palette = readActiveCbtPalette();
     const scene = new THREE.Scene();
-    const bgColor = new THREE.Color(palette.canvasHex);
-    scene.background = bgColor;
-    scene.fog = new THREE.Fog(bgColor, 48, 110);
+    const skyColor = new THREE.Color("#dbe7f3");
+    scene.background = skyColor;
+    scene.fog = new THREE.Fog(skyColor, 55, 130);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
-      45,
+      46,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
       0.1,
-      220
+      240
     );
-    camera.position.set(17, 14, 21);
+    camera.position.set(1.5, 5.4, 15.5);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 4;
-    controls.maxDistance = 68;
-    controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    controls.target.set(0, 0.8, 0);
+    controls.minDistance = 3.5;
+    controls.maxDistance = 64;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.target.set(0, 1.1, -1.5);
     controlsRef.current = controls;
 
-    // Lantai luar & grid bangunan sekolah
-    const floorGeo = new THREE.PlaneGeometry(180, 180);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.95,
-      metalness: 0.0,
-    });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.02;
-    floor.receiveShadow = true;
-    scene.add(floor);
-
-    const grid = new THREE.GridHelper(140, 70, 0xcbd5e1, 0xdbe3ee);
-    grid.position.y = -0.01;
-    scene.add(grid);
-
-    // Pencahayaan ruang kelas pagi hari (hangat & merata)
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.12);
+    // Pencahayaan interior modern hangat (sinar matahari masuk dari jendela sisi kanan)
+    const hemi = new THREE.HemisphereLight(0xfffaf0, 0x9c7b56, 1.15);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfffdf8, 1.08);
-    sun.position.set(20, 30, 18);
+    const sun = new THREE.DirectionalLight(0xfff4e0, 1.25);
+    sun.position.set(28, 22, 14);
     sun.castShadow = true;
-    sun.shadow.mapSize.width = 1024;
-    sun.shadow.mapSize.height = 1024;
+    sun.shadow.mapSize.width = 2048;
+    sun.shadow.mapSize.height = 2048;
+    sun.shadow.bias = -0.0005;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 90;
-    sun.shadow.camera.left = -32;
-    sun.shadow.camera.right = 32;
-    sun.shadow.camera.top = 32;
-    sun.shadow.camera.bottom = -32;
+    sun.shadow.camera.far = 110;
+    sun.shadow.camera.left = -36;
+    sun.shadow.camera.right = 36;
+    sun.shadow.camera.top = 36;
+    sun.shadow.camera.bottom = -36;
     scene.add(sun);
+
+    const fillLight = new THREE.DirectionalLight(0xeef6ff, 0.42);
+    fillLight.position.set(-20, 14, -12);
+    scene.add(fillLight);
 
     const dynamicGroup = new THREE.Group();
     scene.add(dynamicGroup);
@@ -584,30 +947,29 @@ export default function Monitoring3DScene({
     function handlePointerDown(e: PointerEvent) {
       pointerDownPos.x = e.clientX;
       pointerDownPos.y = e.clientY;
-      cameraAnimRef.current.active = false;
     }
 
     function handlePointerUp(e: PointerEvent) {
-      const dist = Math.hypot(
+      const moved = Math.hypot(
         e.clientX - pointerDownPos.x,
         e.clientY - pointerDownPos.y
       );
-      if (dist > 6) return;
+      if (moved > 6) return;
 
       const rect = renderer.domElement.getBoundingClientRect();
-      const mouse = new THREE.Vector2(
+      const ndc = new THREE.Vector2(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1
       );
-      raycaster.setFromCamera(mouse, camera);
-      const intersects = raycaster.intersectObjects(hitMeshesRef.current, true);
-      if (intersects.length > 0) {
-        let obj: THREE.Object3D | null = intersects[0].object;
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(hitMeshesRef.current, true);
+      if (hits.length > 0) {
+        let obj: THREE.Object3D | null = hits[0].object;
         while (obj && !obj.userData?.studentId) {
           obj = obj.parent;
         }
         if (obj?.userData?.studentId) {
-          onSelectRef.current(String(obj.userData.studentId));
+          onSelectRef.current(obj.userData.studentId as string);
           return;
         }
       }
@@ -616,13 +978,13 @@ export default function Monitoring3DScene({
 
     function handlePointerMove(e: PointerEvent) {
       const rect = renderer.domElement.getBoundingClientRect();
-      const mouse = new THREE.Vector2(
+      const ndc = new THREE.Vector2(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1
       );
-      raycaster.setFromCamera(mouse, camera);
-      const intersects = raycaster.intersectObjects(hitMeshesRef.current, true);
-      renderer.domElement.style.cursor = intersects.length > 0 ? "pointer" : "grab";
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(hitMeshesRef.current, true);
+      renderer.domElement.style.cursor = hits.length > 0 ? "pointer" : "grab";
     }
 
     renderer.domElement.addEventListener("pointerdown", handlePointerDown);
@@ -643,14 +1005,19 @@ export default function Monitoring3DScene({
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       if (cameraAnimRef.current.active) {
-        camera.position.lerp(cameraAnimRef.current.targetPos, 0.12);
-        controls.target.lerp(cameraAnimRef.current.targetLook, 0.12);
+        camera.position.lerp(cameraAnimRef.current.targetPos, 0.11);
+        controls.target.lerp(cameraAnimRef.current.targetLook, 0.11);
         if (
           camera.position.distanceTo(cameraAnimRef.current.targetPos) < 0.08 &&
           controls.target.distanceTo(cameraAnimRef.current.targetLook) < 0.08
         ) {
           cameraAnimRef.current.active = false;
         }
+      }
+      // Sembunyikan plafon otomatis ketika kamera naik tinggi (misal mode Denah)
+      if (ceilingGroupRef.current) {
+        ceilingGroupRef.current.visible =
+          camera.position.y < hallMetricsRef.current.height - 0.35;
       }
       controls.update();
       renderer.render(scene, camera);
@@ -664,13 +1031,11 @@ export default function Monitoring3DScene({
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
       renderer.domElement.removeEventListener("pointermove", handlePointerMove);
       controls.dispose();
-      floorGeo.dispose();
-      floorMat.dispose();
       renderer.dispose();
     };
   }, []);
 
-  // Bangun ulang ruang kelas nyata, pengawas, dan seluruh siswa
+  // Bangun ruang aula interior modern, zona kelas, pengawas ASN, dan siswa SMK putih abu-abu
   useEffect(() => {
     const group = dynamicGroupRef.current;
     if (!group) return;
@@ -702,14 +1067,287 @@ export default function Monitoring3DScene({
 
     hitMeshesRef.current = [];
     seatPositionsRef.current = new Map();
+    ceilingGroupRef.current = null;
+
     const palette = readActiveCbtPalette();
-    if (sceneRef.current) {
-      const bgColor = new THREE.Color(palette.canvasHex);
-      sceneRef.current.background = bgColor;
-      sceneRef.current.fog = new THREE.Fog(bgColor, 48, 110);
+    const asnUniform = getAsnProctorUniform(new Date());
+
+    // Hitung ukuran gedung aula utama yang melingkupi semua zona kelas
+    let minX = -6;
+    let maxX = 6;
+    let minZ = -6;
+    let maxZ = 6;
+    if (zones.length > 0) {
+      minX = Math.min(...zones.map((z) => z.bounds.minX - 1.2));
+      maxX = Math.max(...zones.map((z) => z.bounds.maxX + 1.2));
+      minZ = Math.min(...zones.map((z) => z.bounds.minZ - 2.1));
+      maxZ = Math.max(...zones.map((z) => z.bounds.maxZ + 1.4));
     }
 
-    // Geometri bersama meja, kursi, dan monitor
+    const hallMinX = minX - 4.4;
+    const hallMaxX = maxX + 4.8;
+    const hallMinZ = minZ - 4.2;
+    const hallMaxZ = maxZ + 4.8;
+    const hallWidth = Math.max(22, hallMaxX - hallMinX);
+    const hallDepth = Math.max(18, hallMaxZ - hallMinZ);
+    const hallCenterX = (hallMinX + hallMaxX) / 2;
+    const hallCenterZ = (hallMinZ + hallMaxZ) / 2;
+    const hallH = Math.max(7.4, Math.min(9.2, hallWidth * 0.26));
+
+    hallMetricsRef.current = {
+      centerX: hallCenterX,
+      centerZ: hallCenterZ,
+      width: hallWidth,
+      depth: hallDepth,
+      height: hallH,
+      maxZ: hallMaxZ,
+    };
+
+    // Bingkai kamera awal begitu zona kelas termuat agar langsung berada di dalam ruangan
+    if (
+      !hasFramedInitialRef.current &&
+      zones.length > 0 &&
+      cameraRef.current &&
+      controlsRef.current
+    ) {
+      hasFramedInitialRef.current = true;
+      const camY = Math.min(hallH - 1.2, Math.max(5.0, hallDepth * 0.27));
+      cameraRef.current.position.set(
+        hallCenterX + hallWidth * 0.06,
+        camY,
+        hallMaxZ + 1.4
+      );
+      controlsRef.current.target.set(
+        hallCenterX,
+        1.1,
+        hallCenterZ - hallDepth * 0.06
+      );
+      controlsRef.current.update();
+    }
+
+    // Material arsitektur interior modern
+    const hallFloorTex = createWoodParquetTexture(
+      Math.max(4, Math.round(hallWidth / 3.4)),
+      Math.max(4, Math.round(hallDepth / 3.4))
+    );
+    const hallFloorMat = new THREE.MeshStandardMaterial({
+      map: hallFloorTex,
+      roughness: 0.42,
+      metalness: 0.05,
+    });
+    const darkFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x26292e,
+      roughness: 0.45,
+      metalness: 0.35,
+    });
+    const architecturalGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      emissive: 0xf0f9ff,
+      emissiveIntensity: 0.18,
+      transparent: true,
+      opacity: 0.24,
+      roughness: 0.08,
+      metalness: 0.1,
+    });
+    const corridorWallMat = new THREE.MeshStandardMaterial({
+      color: 0xeae4da,
+      roughness: 0.88,
+    });
+    const woodBeamMat = new THREE.MeshStandardMaterial({
+      color: 0x8f6642,
+      roughness: 0.58,
+    });
+    const ceilingPlasterMat = new THREE.MeshStandardMaterial({
+      color: 0xf4efe8,
+      roughness: 0.9,
+      side: THREE.DoubleSide,
+    });
+    const ledLightMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfff8e7,
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+    });
+    const podWallMat = new THREE.MeshStandardMaterial({
+      color: 0xedeae3,
+      roughness: 0.85,
+    });
+    const podCopingMat = new THREE.MeshStandardMaterial({
+      color: 0x333840,
+      roughness: 0.5,
+      metalness: 0.2,
+    });
+
+    // 1. Lantai parket kayu utama seluruh aula + koridor luar
+    const mainFloorGeo = new THREE.PlaneGeometry(hallWidth + 10, hallDepth + 10);
+    const mainFloor = new THREE.Mesh(mainFloorGeo, hallFloorMat);
+    mainFloor.rotation.x = -Math.PI / 2;
+    mainFloor.position.set(hallCenterX, 0, hallCenterZ);
+    mainFloor.receiveShadow = true;
+    group.add(mainFloor);
+
+    // 2. Dinding Kanan: Jendela Kaca Tinggi Penuh Berbingkai Hitam (sumber cahaya alami)
+    const rightX = hallCenterX + hallWidth / 2;
+    const rightGlassGeo = new THREE.BoxGeometry(0.06, hallH - 0.5, hallDepth);
+    const rightGlass = new THREE.Mesh(rightGlassGeo, architecturalGlassMat);
+    rightGlass.position.set(rightX, hallH / 2, hallCenterZ);
+    group.add(rightGlass);
+
+    const rightSillGeo = new THREE.BoxGeometry(0.28, 0.28, hallDepth + 0.3);
+    const rightSill = new THREE.Mesh(rightSillGeo, darkFrameMat);
+    rightSill.position.set(rightX, 0.14, hallCenterZ);
+    group.add(rightSill);
+
+    const rightHeader = new THREE.Mesh(rightSillGeo, darkFrameMat);
+    rightHeader.position.set(rightX, hallH - 0.14, hallCenterZ);
+    group.add(rightHeader);
+
+    // Transom horizontal jendela kanan
+    const rightTransomGeo = new THREE.BoxGeometry(0.14, 0.12, hallDepth);
+    for (const ty of [hallH * 0.42, hallH * 0.74]) {
+      const tr = new THREE.Mesh(rightTransomGeo, darkFrameMat);
+      tr.position.set(rightX, ty, hallCenterZ);
+      group.add(tr);
+    }
+
+    const rightBays = Math.max(4, Math.round(hallDepth / 3.4));
+    const rightMullionGeo = new THREE.BoxGeometry(0.24, hallH, 0.18);
+    for (let i = 0; i <= rightBays; i++) {
+      const mz = hallCenterZ - hallDepth / 2 + (i * hallDepth) / rightBays;
+      const mullion = new THREE.Mesh(rightMullionGeo, darkFrameMat);
+      mullion.position.set(rightX, hallH / 2, mz);
+      mullion.castShadow = true;
+      group.add(mullion);
+    }
+
+    // 3. Dinding Kiri: Partisi Kaca Koridor + Ruang Galeri Samping
+    const leftX = hallCenterX - hallWidth / 2;
+    const leftGlass = new THREE.Mesh(rightGlassGeo, architecturalGlassMat);
+    leftGlass.position.set(leftX, hallH / 2, hallCenterZ);
+    group.add(leftGlass);
+
+    const leftSill = new THREE.Mesh(rightSillGeo, darkFrameMat);
+    leftSill.position.set(leftX, 0.14, hallCenterZ);
+    group.add(leftSill);
+
+    const leftHeader = new THREE.Mesh(rightSillGeo, darkFrameMat);
+    leftHeader.position.set(leftX, hallH - 0.14, hallCenterZ);
+    group.add(leftHeader);
+
+    const leftMidRail = new THREE.Mesh(rightTransomGeo, darkFrameMat);
+    leftMidRail.position.set(leftX, hallH * 0.56, hallCenterZ);
+    group.add(leftMidRail);
+
+    const leftBays = Math.max(4, Math.round(hallDepth / 3.4));
+    for (let i = 0; i <= leftBays; i++) {
+      const mz = hallCenterZ - hallDepth / 2 + (i * hallDepth) / leftBays;
+      const mullion = new THREE.Mesh(rightMullionGeo, darkFrameMat);
+      mullion.position.set(leftX, hallH / 2, mz);
+      group.add(mullion);
+    }
+
+    // Dinding koridor luar kiri (memberikan kedalaman arsitektur nyata di balik kaca)
+    const outerLeftWallGeo = new THREE.BoxGeometry(0.25, hallH, hallDepth + 6);
+    const outerLeftWall = new THREE.Mesh(outerLeftWallGeo, corridorWallMat);
+    outerLeftWall.position.set(leftX - 4.2, hallH / 2, hallCenterZ);
+    outerLeftWall.receiveShadow = true;
+    group.add(outerLeftWall);
+
+    // 4. Dinding Belakang: Partisi Kaca Penuh + Dinding Belakang Gedung
+    const backZ = hallCenterZ - hallDepth / 2;
+    const backGlassGeo = new THREE.BoxGeometry(hallWidth, hallH - 0.5, 0.06);
+    const backGlass = new THREE.Mesh(backGlassGeo, architecturalGlassMat);
+    backGlass.position.set(hallCenterX, hallH / 2, backZ);
+    group.add(backGlass);
+
+    const backSillGeo = new THREE.BoxGeometry(hallWidth + 0.3, 0.28, 0.28);
+    const backSill = new THREE.Mesh(backSillGeo, darkFrameMat);
+    backSill.position.set(hallCenterX, 0.14, backZ);
+    group.add(backSill);
+
+    const backHeader = new THREE.Mesh(backSillGeo, darkFrameMat);
+    backHeader.position.set(hallCenterX, hallH - 0.14, backZ);
+    group.add(backHeader);
+
+    const backMidRailGeo = new THREE.BoxGeometry(hallWidth, 0.12, 0.14);
+    const backMidRail = new THREE.Mesh(backMidRailGeo, darkFrameMat);
+    backMidRail.position.set(hallCenterX, hallH * 0.56, backZ);
+    group.add(backMidRail);
+
+    const backBays = Math.max(5, Math.round(hallWidth / 3.6));
+    const backMullionGeo = new THREE.BoxGeometry(0.18, hallH, 0.24);
+    for (let i = 0; i <= backBays; i++) {
+      const mx = hallCenterX - hallWidth / 2 + (i * hallWidth) / backBays;
+      const mullion = new THREE.Mesh(backMullionGeo, darkFrameMat);
+      mullion.position.set(mx, hallH / 2, backZ);
+      group.add(mullion);
+    }
+
+    const outerBackWallGeo = new THREE.BoxGeometry(hallWidth + 10, hallH, 0.25);
+    const outerBackWall = new THREE.Mesh(outerBackWallGeo, corridorWallMat);
+    outerBackWall.position.set(hallCenterX, hallH / 2, backZ - 3.8);
+    outerBackWall.receiveShadow = true;
+    group.add(outerBackWall);
+
+    // 5. Plafon Balok Kayu + Lampu Panel LED (otomatis tersembunyi saat mode Denah)
+    const ceilingGroup = new THREE.Group();
+    const ceilingPlateGeo = new THREE.PlaneGeometry(hallWidth + 9, hallDepth + 9);
+    const ceilingPlate = new THREE.Mesh(ceilingPlateGeo, ceilingPlasterMat);
+    ceilingPlate.rotation.x = Math.PI / 2;
+    ceilingPlate.position.set(hallCenterX, hallH, hallCenterZ);
+    ceilingGroup.add(ceilingPlate);
+
+    const beamCount = Math.max(4, Math.round(hallDepth / 4.2));
+    const beamGeo = new THREE.BoxGeometry(hallWidth + 0.4, 0.34, 0.24);
+    const ledStripGeo = new THREE.BoxGeometry(Math.min(5.2, hallWidth * 0.22), 0.08, 0.52);
+    for (let b = 0; b <= beamCount; b++) {
+      const bz = hallCenterZ - hallDepth / 2 + (b * hallDepth) / beamCount;
+      const beam = new THREE.Mesh(beamGeo, woodBeamMat);
+      beam.position.set(hallCenterX, hallH - 0.18, bz);
+      ceilingGroup.add(beam);
+
+      if (b < beamCount) {
+        const panelZ = bz + hallDepth / beamCount / 2;
+        for (const frac of [-0.28, 0, 0.28]) {
+          const led = new THREE.Mesh(ledStripGeo, ledLightMat);
+          led.position.set(hallCenterX + hallWidth * frac, hallH - 0.06, panelZ);
+          ceilingGroup.add(led);
+        }
+      }
+    }
+    group.add(ceilingGroup);
+    ceilingGroupRef.current = ceilingGroup;
+
+    // 6. Tanaman Hias Pot Indoor di sudut dan sepanjang tepi jendela/kaca
+    const plantAssets = {
+      potGeo: new THREE.CylinderGeometry(0.32, 0.24, 0.56, 12),
+      soilGeo: new THREE.CylinderGeometry(0.29, 0.29, 0.06, 12),
+      leafGeo: new THREE.ConeGeometry(0.24, 1.0, 5),
+      potMat: new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.72 }),
+      soilMat: new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.95 }),
+      leafMats: [
+        new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.65 }),
+        new THREE.MeshStandardMaterial({ color: 0x40916c, roughness: 0.6 }),
+        new THREE.MeshStandardMaterial({ color: 0x52b788, roughness: 0.62 }),
+      ],
+    };
+
+    const plantCoords: Array<[number, number, number]> = [
+      [rightX - 1.05, backZ + 1.15, 1.25],
+      [rightX - 1.05, hallCenterZ, 1.15],
+      [rightX - 1.05, hallCenterZ + hallDepth * 0.34, 1.2],
+      [leftX + 1.05, backZ + 1.15, 1.2],
+      [leftX + 1.05, hallCenterZ + hallDepth * 0.24, 1.05],
+      [hallCenterX - hallWidth * 0.16, backZ + 0.95, 1.0],
+      [hallCenterX + hallWidth * 0.18, backZ + 0.95, 1.0],
+    ];
+    for (const [px, pz, sc] of plantCoords) {
+      const p = createPottedPlantMesh(plantAssets, sc);
+      p.position.set(px, 0, pz);
+      group.add(p);
+    }
+
+    // Geometri bersama meja, kursi, monitor, dan karakter manusia
     const deskTopGeo = new THREE.BoxGeometry(1.5, 0.08, 0.85);
     const deskLegGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.72, 8);
     const monitorFrameGeo = new THREE.BoxGeometry(0.68, 0.44, 0.05);
@@ -722,22 +1360,58 @@ export default function Monitoring3DScene({
     const beaconGeo = new THREE.CylinderGeometry(0.09, 0.13, 1.55, 12);
     const ringGeo = new THREE.RingGeometry(1.05, 1.24, 32);
 
-    // Aset geometri & material karakter manusia (Siswa + Pengawas)
+    const smkShirtTex = createSmkShirtTexture(false);
+    const smkIdleShirtTex = createSmkShirtTexture(true);
+    const asnUniformTex = createAsnUniformTexture(asnUniform);
+
     const personAssets: PersonAssets = {
-      headGeo: new THREE.SphereGeometry(0.16, 16, 14),
-      hairCapGeo: new THREE.SphereGeometry(0.168, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      headGeo: new THREE.SphereGeometry(0.155, 16, 14),
+      hairCapGeo: new THREE.SphereGeometry(
+        0.166,
+        14,
+        12,
+        0,
+        Math.PI * 2,
+        0,
+        Math.PI * 0.58
+      ),
+      hijabWrapGeo: new THREE.SphereGeometry(0.178, 16, 14),
+      hijabDrapeGeo: new THREE.ConeGeometry(0.22, 0.34, 14),
       torsoGeo: new THREE.BoxGeometry(0.38, 0.48, 0.22),
       armGeo: new THREE.CylinderGeometry(0.055, 0.05, 0.42, 10),
       legGeo: new THREE.CylinderGeometry(0.068, 0.058, 0.7, 10),
+      standingSkirtGeo: new THREE.CylinderGeometry(0.16, 0.24, 0.7, 12),
+      sittingSkirtGeo: new THREE.BoxGeometry(0.34, 0.16, 0.38),
       clipboardGeo: new THREE.BoxGeometry(0.28, 0.03, 0.36),
-      whiteShirtMat: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 }),
-      idleShirtMat: new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.8 }),
-      pantsMat: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 }),
-      proctorBlazerMat: new THREE.MeshStandardMaterial({
-        color: new THREE.Color(palette.primaryHex),
-        roughness: 0.55,
+      studentShirtMat: new THREE.MeshStandardMaterial({
+        map: smkShirtTex,
+        roughness: 0.7,
       }),
-      proctorPantsMat: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }),
+      studentIdleShirtMat: new THREE.MeshStandardMaterial({
+        map: smkIdleShirtTex,
+        roughness: 0.78,
+      }),
+      // Abu-abu seragam SMA/SMK
+      studentGreyPantsMat: new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.72,
+      }),
+      studentHijabMat: new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.65,
+      }),
+      proctorUniformMat: new THREE.MeshStandardMaterial({
+        map: asnUniformTex,
+        roughness: 0.62,
+      }),
+      proctorPantsMat: new THREE.MeshStandardMaterial({
+        color: asnUniform.pantsHex,
+        roughness: 0.72,
+      }),
+      proctorHijabMat: new THREE.MeshStandardMaterial({
+        color: asnUniform.hijabHex,
+        roughness: 0.65,
+      }),
       clipboardMat: new THREE.MeshStandardMaterial({
         color: new THREE.Color(palette.goldHex),
         roughness: 0.4,
@@ -751,164 +1425,134 @@ export default function Monitoring3DScene({
     };
 
     const deskTopMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.5,
+      color: 0xc29362,
+      roughness: 0.52,
     });
     const legMat = new THREE.MeshStandardMaterial({
-      color: 0x64748b,
-      roughness: 0.6,
+      color: 0x27272a,
+      roughness: 0.55,
+      metalness: 0.25,
     });
     const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.45,
+      color: 0x18181b,
+      roughness: 0.42,
     });
     const chairMat = new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.7,
+      color: 0x44403c,
+      roughness: 0.68,
     });
     const selectRingMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(palette.primaryHex),
       side: THREE.DoubleSide,
     });
 
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.9,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      roughness: 0.7,
-    });
-    const windowGlassMat = new THREE.MeshStandardMaterial({
-      color: 0xbae6fd,
-      emissive: 0xe0f2fe,
-      emissiveIntensity: 0.35,
-      transparent: true,
-      opacity: 0.65,
-      roughness: 0.15,
-    });
-
-    // 1. Render latar ruang kelas nyata + papan tulis + jendela + Pengawas Ruang
-    for (const z of zones) {
+    // 7. Render tiap pod ruang kelas di dalam aula (panggung kayu + dinding sekat lis gelap + Pengawas ASN)
+    zones.forEach((z, zoneIdx) => {
       const roomWidth = Math.max(5.5, z.bounds.maxX - z.bounds.minX + 1.4);
       const roomDepth = Math.max(5.2, z.bounds.maxZ - z.bounds.minZ + 1.9);
       const roomCenterX = z.center.x;
       const roomCenterZ = z.center.z - 0.35;
 
-      // Lantai keramik ruang kelas
-      const zoneGeo = new THREE.BoxGeometry(roomWidth, 0.06, roomDepth);
+      // Panggung lantai kayu tipis per zona kelas
+      const podTex = createWoodParquetTexture(
+        Math.max(2, Math.round(roomWidth / 2.6)),
+        Math.max(2, Math.round(roomDepth / 2.6))
+      );
+      const zoneGeo = new THREE.BoxGeometry(roomWidth, 0.08, roomDepth);
       const zoneMat = new THREE.MeshStandardMaterial({
-        color: 0xfefefe,
-        roughness: 0.78,
+        map: podTex,
+        color: 0xf7e6d0,
+        roughness: 0.5,
       });
       const zonePlate = new THREE.Mesh(zoneGeo, zoneMat);
-      zonePlate.position.set(roomCenterX, 0.03, roomCenterZ);
+      zonePlate.position.set(roomCenterX, 0.04, roomCenterZ);
       zonePlate.receiveShadow = true;
       group.add(zonePlate);
 
       const borderGeo = new THREE.EdgesGeometry(zoneGeo);
-      const borderMat = new THREE.LineBasicMaterial({ color: 0x94a3b8 });
+      const borderMat = new THREE.LineBasicMaterial({ color: 0x6b4c30 });
       const border = new THREE.LineSegments(borderGeo, borderMat);
       border.position.copy(zonePlate.position);
       group.add(border);
 
-      // Dinding Depan Kelas (berisi papan tulis whiteboard + jam dinding)
+      // Dinding sekat depan kelas dengan lis coping gelap modern (height 2.55m agar ruangan terasa lega)
+      const podWallH = 2.55;
       const frontWallZ = roomCenterZ - roomDepth / 2;
-      const frontWallGeo = new THREE.BoxGeometry(roomWidth, 3.05, 0.16);
-      const frontWall = new THREE.Mesh(frontWallGeo, wallMat);
-      frontWall.position.set(roomCenterX, 1.525, frontWallZ);
+      const frontWallGeo = new THREE.BoxGeometry(roomWidth, podWallH, 0.16);
+      const frontWall = new THREE.Mesh(frontWallGeo, podWallMat);
+      frontWall.position.set(roomCenterX, podWallH / 2 + 0.04, frontWallZ);
       frontWall.receiveShadow = true;
       frontWall.castShadow = true;
       group.add(frontWall);
 
-      // Plint bawah dinding depan
-      const plinthGeo = new THREE.BoxGeometry(roomWidth + 0.02, 0.14, 0.19);
-      const plinth = new THREE.Mesh(plinthGeo, trimMat);
-      plinth.position.set(roomCenterX, 0.09, frontWallZ);
-      group.add(plinth);
+      const frontCopingGeo = new THREE.BoxGeometry(roomWidth + 0.06, 0.09, 0.22);
+      const frontCoping = new THREE.Mesh(frontCopingGeo, podCopingMat);
+      frontCoping.position.set(roomCenterX, podWallH + 0.08, frontWallZ);
+      group.add(frontCoping);
 
-      // Papan Tulis Whiteboard besar di dinding depan
-      const wbWidth = Math.min(roomWidth * 0.62, 5.2);
-      const wbHeight = 1.65;
+      // Dinding sekat samping kiri pod kelas (juga berlis coping gelap)
+      const leftWallX = roomCenterX - roomWidth / 2;
+      const leftPodWallGeo = new THREE.BoxGeometry(0.16, podWallH, roomDepth);
+      const leftPodWall = new THREE.Mesh(leftPodWallGeo, podWallMat);
+      leftPodWall.position.set(leftWallX, podWallH / 2 + 0.04, roomCenterZ);
+      leftPodWall.receiveShadow = true;
+      leftPodWall.castShadow = true;
+      group.add(leftPodWall);
+
+      const leftCopingGeo = new THREE.BoxGeometry(0.22, 0.09, roomDepth + 0.06);
+      const leftCoping = new THREE.Mesh(leftCopingGeo, podCopingMat);
+      leftCoping.position.set(leftWallX, podWallH + 0.08, roomCenterZ);
+      group.add(leftCoping);
+
+      // Papan Tulis Whiteboard modern di dinding depan pod
+      const wbWidth = Math.min(roomWidth * 0.62, 5.0);
+      const wbHeight = 1.5;
       const wbFrameGeo = new THREE.BoxGeometry(wbWidth + 0.14, wbHeight + 0.14, 0.06);
-      const wbFrame = new THREE.Mesh(wbFrameGeo, trimMat);
-      wbFrame.position.set(roomCenterX, 1.75, frontWallZ + 0.1);
+      const wbFrame = new THREE.Mesh(wbFrameGeo, podCopingMat);
+      wbFrame.position.set(roomCenterX, 1.56, frontWallZ + 0.1);
       group.add(wbFrame);
 
       const wbPlaneGeo = new THREE.PlaneGeometry(wbWidth, wbHeight);
       const wbTex = createWhiteboardTexture(z.kelasName, palette, examTitle);
       const wbMat = new THREE.MeshStandardMaterial({
         map: wbTex,
-        roughness: 0.35,
+        roughness: 0.32,
       });
       const whiteboard = new THREE.Mesh(wbPlaneGeo, wbMat);
-      whiteboard.position.set(roomCenterX, 1.75, frontWallZ + 0.135);
+      whiteboard.position.set(roomCenterX, 1.56, frontWallZ + 0.135);
       group.add(whiteboard);
 
-      // Jam Dinding bulat di sisi kanan atas papan tulis (jika dinding cukup lebar)
-      if (roomWidth >= 7.2) {
-        const clockGeo = new THREE.CircleGeometry(0.28, 24);
+      // Jam Dinding bulat di kanan atas papan tulis
+      if (roomWidth >= 7.0) {
+        const clockGeo = new THREE.CircleGeometry(0.25, 24);
         const clockMat = new THREE.MeshStandardMaterial({
           map: createClockTexture(),
           roughness: 0.4,
         });
         const wallClock = new THREE.Mesh(clockGeo, clockMat);
         wallClock.position.set(
-          roomCenterX + wbWidth / 2 + 0.65,
-          2.45,
+          roomCenterX + wbWidth / 2 + 0.6,
+          2.1,
           frontWallZ + 0.1
         );
         group.add(wallClock);
       }
 
-      // Dinding Samping Kiri dengan Jendela Kaca Terang (sudut kanan tetap terbuka agar kamera jelas)
-      const leftWallX = roomCenterX - roomWidth / 2;
-      const leftWallLowerGeo = new THREE.BoxGeometry(0.16, 1.05, roomDepth);
-      const leftWallLower = new THREE.Mesh(leftWallLowerGeo, wallMat);
-      leftWallLower.position.set(leftWallX, 0.525, roomCenterZ);
-      leftWallLower.receiveShadow = true;
-      group.add(leftWallLower);
-
-      const leftWallTopGeo = new THREE.BoxGeometry(0.16, 0.45, roomDepth);
-      const leftWallTop = new THREE.Mesh(leftWallTopGeo, wallMat);
-      leftWallTop.position.set(leftWallX, 2.825, roomCenterZ);
-      group.add(leftWallTop);
-
-      // Jendela kaca sepanjang dinding kiri + pilar pembatas jendela
-      const glassPaneGeo = new THREE.BoxGeometry(0.05, 1.55, Math.max(1.2, roomDepth - 0.6));
-      const glassPane = new THREE.Mesh(glassPaneGeo, windowGlassMat);
-      glassPane.position.set(leftWallX, 1.825, roomCenterZ);
-      group.add(glassPane);
-
-      const pillarCount = Math.max(2, Math.floor(roomDepth / 2.6) + 1);
-      const pillarGeo = new THREE.BoxGeometry(0.18, 1.6, 0.16);
-      for (let pIdx = 0; pIdx < pillarCount; pIdx++) {
-        const pz =
-          roomCenterZ -
-          roomDepth / 2 +
-          0.1 +
-          (pIdx * (roomDepth - 0.2)) / Math.max(1, pillarCount - 1);
-        const pillar = new THREE.Mesh(pillarGeo, wallMat);
-        pillar.position.set(leftWallX, 1.825, pz);
-        pillar.castShadow = true;
-        group.add(pillar);
-      }
-
-      // Papan nama zona kelas di atas dinding depan
+      // Papan nama zona kelas di atas dinding sekat depan
       const sign = createZoneSignSprite(z.kelasName, z.seatCount, palette);
-      sign.position.set(roomCenterX, 3.65, frontWallZ);
+      sign.position.set(roomCenterX, podWallH + 0.62, frontWallZ);
       group.add(sign);
 
-      // Meja Pengawas & Kursi Pengawas di bagian depan kelas
+      // Meja Pengawas Ruang di depan kelas
       const proctorDeskZ = z.bounds.minZ + 0.18;
       const proctorDesk = new THREE.Mesh(
         deskTopGeo,
         new THREE.MeshStandardMaterial({
-          color: new THREE.Color(palette.primaryHex),
-          roughness: 0.45,
+          color: 0x8f6239,
+          roughness: 0.48,
         })
       );
-      proctorDesk.position.set(roomCenterX, 0.76, proctorDeskZ);
+      proctorDesk.position.set(roomCenterX, 0.78, proctorDeskZ);
       proctorDesk.scale.set(1.3, 1, 0.88);
       proctorDesk.castShadow = true;
       group.add(proctorDesk);
@@ -920,40 +1564,43 @@ export default function Monitoring3DScene({
         [0.82, 0.28],
       ] as Array<[number, number]>) {
         const leg = new THREE.Mesh(deskLegGeo, legMat);
-        leg.position.set(roomCenterX + lx, 0.36, proctorDeskZ + lz);
+        leg.position.set(roomCenterX + lx, 0.38, proctorDeskZ + lz);
         group.add(leg);
       }
 
-      // Karakter Pengawas Ruang berdiri di belakang meja pengawas menghadap ke siswa (+Z)
+      // Pengawas Ruang memakai seragam ASN sesuai hari (bergantian perempuan berhijab & laki-laki antar kelas)
+      const proctorGender: PersonGender = zoneIdx % 2 === 0 ? "P" : "L";
       const proctorPerson = createPersonMesh({
         assets: personAssets,
         role: "proctor",
-        variantIdx: 1,
+        gender: proctorGender,
+        variantIdx: zoneIdx + 1,
       });
-      proctorPerson.position.set(roomCenterX, 0.04, proctorDeskZ - 0.58);
+      proctorPerson.position.set(roomCenterX, 0.08, proctorDeskZ - 0.56);
       group.add(proctorPerson);
 
-      const proctorTag = createProctorTagSprite(palette);
-      proctorTag.position.set(roomCenterX, 2.05, proctorDeskZ - 0.58);
+      const proctorTag = createProctorTagSprite(palette, asnUniform.label);
+      proctorTag.position.set(roomCenterX, 2.08, proctorDeskZ - 0.56);
       group.add(proctorTag);
-    }
+    });
 
-    // 2. Render tiap meja siswa + kursi + karakter siswa 3D + monitor + progres
+    // 8. Render tiap meja siswa + kursi + siswa SMK seragam putih abu-abu (L / P berhijab) + monitor
     seats.forEach((seat, idx) => {
       const isSelected = seat.student.id === selectedStudentId;
       const meta = SEAT_STATUS_META[seat.status];
+      const studentGender = inferStudentGender(seat.student.nama);
 
       const deskGroup = new THREE.Group();
-      deskGroup.position.set(seat.position.x, 0, seat.position.z);
+      deskGroup.position.set(seat.position.x, 0.04, seat.position.z);
       deskGroup.userData = { studentId: seat.student.id };
       seatPositionsRef.current.set(
         seat.student.id,
-        new THREE.Vector3(seat.position.x, 0.9, seat.position.z)
+        new THREE.Vector3(seat.position.x, 0.95, seat.position.z)
       );
 
-      // Alas meja
+      // Alas meja kayu
       const topMat = isSelected
-        ? new THREE.MeshStandardMaterial({ color: 0xeff6ff, roughness: 0.4 })
+        ? new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.4 })
         : deskTopMat;
       const top = new THREE.Mesh(deskTopGeo, topMat);
       top.position.y = 0.74;
@@ -986,14 +1633,14 @@ export default function Monitoring3DScene({
       const screenMat = new THREE.MeshStandardMaterial({
         color: meta.screenHex,
         emissive: meta.colorHex,
-        emissiveIntensity: seat.status === "belum" ? 0.08 : 0.45,
+        emissiveIntensity: seat.status === "belum" ? 0.08 : 0.48,
         roughness: 0.25,
       });
       const screen = new THREE.Mesh(monitorScreenGeo, screenMat);
       screen.position.set(0, 1.12, -0.123);
       deskGroup.add(screen);
 
-      // Kursi siswa lengkap (dudukan + sandaran + kaki kursi)
+      // Kursi siswa
       const chair = new THREE.Mesh(chairSeatGeo, chairMat);
       chair.position.set(0, 0.44, 0.56);
       chair.castShadow = true;
@@ -1015,19 +1662,18 @@ export default function Monitoring3DScene({
         deskGroup.add(cLeg);
       }
 
-      // Karakter Siswa 3D di depan meja (menghadap monitor pada -Z)
+      // Karakter Siswa SMK 3D (Putih Abu-Abu, Laki-laki vs Perempuan Berhijab)
       const studentAvatar = createPersonMesh({
         assets: personAssets,
         role: "student",
+        gender: studentGender,
         status: seat.status,
         variantIdx: idx,
       });
       studentAvatar.rotation.y = Math.PI;
       if (seat.status === "belum") {
-        // Berdiri tenang tepat di samping belakang kursi sebelum ujian dimulai
         studentAvatar.position.set(0.36, 0.04, 0.86);
       } else {
-        // Duduk di kursi menghadap ke meja/monitor
         studentAvatar.position.set(0, 0.04, 0.54);
       }
       deskGroup.add(studentAvatar);
@@ -1049,7 +1695,7 @@ export default function Monitoring3DScene({
       const barFillMat = new THREE.MeshStandardMaterial({
         color: meta.colorHex,
         emissive: meta.colorHex,
-        emissiveIntensity: 0.28,
+        emissiveIntensity: 0.3,
       });
       const barFill = new THREE.Mesh(barFillGeo, barFillMat);
       barFill.position.set(0.62, 0.78 + fillHeight / 2, -0.15);
@@ -1060,7 +1706,7 @@ export default function Monitoring3DScene({
         const beaconMat = new THREE.MeshStandardMaterial({
           color: 0xe11d48,
           emissive: 0xe11d48,
-          emissiveIntensity: 0.7,
+          emissiveIntensity: 0.75,
           transparent: true,
           opacity: 0.85,
         });
@@ -1096,7 +1742,7 @@ export default function Monitoring3DScene({
           STATUS_BADGE_HEX[seat.status],
           isSelected
         );
-        label.position.set(0, 2.15, 0.1);
+        label.position.set(0, 2.18, 0.1);
         deskGroup.add(label);
       }
 
@@ -1106,6 +1752,23 @@ export default function Monitoring3DScene({
 
     return () => {
       [
+        mainFloorGeo,
+        rightGlassGeo,
+        rightSillGeo,
+        rightTransomGeo,
+        rightMullionGeo,
+        outerLeftWallGeo,
+        backGlassGeo,
+        backSillGeo,
+        backMidRailGeo,
+        backMullionGeo,
+        outerBackWallGeo,
+        ceilingPlateGeo,
+        beamGeo,
+        ledStripGeo,
+        plantAssets.potGeo,
+        plantAssets.soilGeo,
+        plantAssets.leafGeo,
         deskTopGeo,
         deskLegGeo,
         monitorFrameGeo,
@@ -1119,26 +1782,45 @@ export default function Monitoring3DScene({
         ringGeo,
         personAssets.headGeo,
         personAssets.hairCapGeo,
+        personAssets.hijabWrapGeo,
+        personAssets.hijabDrapeGeo,
         personAssets.torsoGeo,
         personAssets.armGeo,
         personAssets.legGeo,
+        personAssets.standingSkirtGeo,
+        personAssets.sittingSkirtGeo,
         personAssets.clipboardGeo,
       ].forEach((g) => g.dispose());
 
+      [hallFloorTex, smkShirtTex, smkIdleShirtTex, asnUniformTex].forEach((t) =>
+        t.dispose()
+      );
+
       [
+        hallFloorMat,
+        darkFrameMat,
+        architecturalGlassMat,
+        corridorWallMat,
+        woodBeamMat,
+        ceilingPlasterMat,
+        ledLightMat,
+        podWallMat,
+        podCopingMat,
+        plantAssets.potMat,
+        plantAssets.soilMat,
+        ...plantAssets.leafMats,
         deskTopMat,
         legMat,
         frameMat,
         chairMat,
         selectRingMat,
-        wallMat,
-        trimMat,
-        windowGlassMat,
-        personAssets.whiteShirtMat,
-        personAssets.idleShirtMat,
-        personAssets.pantsMat,
-        personAssets.proctorBlazerMat,
+        personAssets.studentShirtMat,
+        personAssets.studentIdleShirtMat,
+        personAssets.studentGreyPantsMat,
+        personAssets.studentHijabMat,
+        personAssets.proctorUniformMat,
         personAssets.proctorPantsMat,
+        personAssets.proctorHijabMat,
         personAssets.clipboardMat,
         ...personAssets.skinMats,
         ...personAssets.hairMats,
@@ -1149,18 +1831,28 @@ export default function Monitoring3DScene({
   // Animasi perpindahan kamera untuk preset sudut pandang
   useEffect(() => {
     if (cameraPreset.seq === 0) return;
-    const spread = Math.max(15, zones.length * 7.2);
+    const m = hallMetricsRef.current;
     if (cameraPreset.kind === "top") {
+      const topHeight = Math.max(18, Math.max(m.width, m.depth) * 0.92);
       cameraAnimRef.current = {
         active: true,
-        targetPos: new THREE.Vector3(0, spread * 1.18, 0.01),
-        targetLook: new THREE.Vector3(0, 0, 0),
+        targetPos: new THREE.Vector3(m.centerX, topHeight, m.centerZ + 0.01),
+        targetLook: new THREE.Vector3(m.centerX, 0, m.centerZ),
       };
     } else {
+      const camY = Math.min(m.height - 1.2, Math.max(5.0, m.depth * 0.27));
       cameraAnimRef.current = {
         active: true,
-        targetPos: new THREE.Vector3(spread * 0.74, spread * 0.58, spread * 0.88),
-        targetLook: new THREE.Vector3(0, 0.8, 0),
+        targetPos: new THREE.Vector3(
+          m.centerX + m.width * 0.06,
+          camY,
+          m.maxZ + 1.4
+        ),
+        targetLook: new THREE.Vector3(
+          m.centerX,
+          1.1,
+          m.centerZ - m.depth * 0.06
+        ),
       };
     }
   }, [cameraPreset, zones.length]);
@@ -1172,7 +1864,7 @@ export default function Monitoring3DScene({
     if (!pos) return;
     cameraAnimRef.current = {
       active: true,
-      targetPos: new THREE.Vector3(pos.x + 3.0, 4.2, pos.z + 4.8),
+      targetPos: new THREE.Vector3(pos.x + 2.4, 3.6, pos.z + 4.0),
       targetLook: new THREE.Vector3(pos.x, 1.0, pos.z),
     };
   }, [focusRequest]);

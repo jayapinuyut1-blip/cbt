@@ -5,7 +5,9 @@ import {
   classifyMonitoringSeatStatus,
   evaluateScheduleAlert,
   formatShortDuration,
+  getAsnProctorUniform,
   IDLE_THRESHOLD_MS,
+  inferStudentGender,
   type MonitoringAttemptLite,
 } from "./monitoring-3d";
 import type { Profile } from "@/types/cbt";
@@ -181,5 +183,24 @@ describe("evaluateScheduleAlert", () => {
   it("memformat durasi singkat dengan benar", () => {
     expect(formatShortDuration(59)).toBe("00:59");
     expect(formatShortDuration(3665)).toBe("1j 01m");
+  });
+
+  it("memetakan seragam pengawas ASN sesuai hari Senin-Jumat", () => {
+    // 2026-11-30 = Senin, 2026-12-01 = Selasa, 2026-12-02 = Rabu, 2026-12-03 = Kamis, 2026-12-04 = Jumat
+    expect(getAsnProctorUniform(new Date(2026, 10, 30)).kind).toBe("keki");
+    expect(getAsnProctorUniform(new Date(2026, 11, 1)).kind).toBe("keki");
+    expect(getAsnProctorUniform(new Date(2026, 11, 2)).kind).toBe("putih_hitam");
+    expect(getAsnProctorUniform(new Date(2026, 11, 3)).kind).toBe("batik");
+    expect(getAsnProctorUniform(new Date(2026, 11, 4)).kind).toBe("sepakbola");
+    expect(getAsnProctorUniform(new Date(2026, 11, 5)).kind).toBe("batik");
+  });
+
+  it("membedakan jenis kelamin siswa dari gender eksplisit maupun nama Indonesia", () => {
+    expect(inferStudentGender("Najwa Ramadhani")).toBe("P");
+    expect(inferStudentGender("Siti Aisyah Putri")).toBe("P");
+    expect(inferStudentGender("Rifki Pratama")).toBe("L");
+    expect(inferStudentGender("Muhammad Rizky")).toBe("L");
+    expect(inferStudentGender("Siswa A", "P")).toBe("P");
+    expect(inferStudentGender("Siswa B", "L")).toBe("L");
   });
 });

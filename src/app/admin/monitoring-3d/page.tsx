@@ -9,6 +9,7 @@ import {
   buildMonitoring3DSceneData,
   evaluateScheduleAlert,
   formatShortDuration,
+  getAsnProctorUniform,
   SEAT_STATUS_META,
   type MonitoringAttemptLite,
   type MonitoringLogLite,
@@ -96,6 +97,12 @@ export default function AdminMonitoring3DPage() {
   const [isTheaterMode, setIsTheaterMode] = useState(false);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [bannerToast, setBannerToast] = useState<string>("");
+
+  const todayDayKey = new Date(nowMs).toDateString();
+  const todayAsnUniform = useMemo(
+    () => getAsnProctorUniform(new Date(todayDayKey)),
+    [todayDayKey]
+  );
 
   // Tracking notifikasi suara agar hanya berbunyi 1x per kejadian (tidak spam)
   const notifiedPreStartRef = useRef<Set<string>>(new Set());
@@ -621,7 +628,10 @@ export default function AdminMonitoring3DPage() {
                 Live 3D Monitoring Ujian
               </h1>
               <p className="text-[11px] text-slate-600 hidden sm:block">
-                Ketuk meja siswa di ruang 3D untuk memeriksa jawaban & aksi pengawas.
+                Ketuk meja siswa di ruang kelas 3D untuk memeriksa jawaban & aksi pengawas.{" "}
+                <span className="font-semibold text-slate-700">
+                  Pengawas ({todayAsnUniform.dayName}): {todayAsnUniform.label}
+                </span>
               </p>
             </div>
           </div>
@@ -688,7 +698,7 @@ export default function AdminMonitoring3DPage() {
         </div>
 
         {/* Baris Filter, Pencarian, & Kontrol Kamera 3D */}
-        <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+        <div className="flex flex-col xl:flex-row xl:items-center gap-2">
           <div className="flex flex-col sm:flex-row flex-1 gap-2 min-w-0">
             <select
               value={selectedExamId}
@@ -697,7 +707,7 @@ export default function AdminMonitoring3DPage() {
                 setSelectedStudentId(null);
               }}
               aria-label="Pilih ujian"
-              className="w-full sm:flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white"
+              className="w-full sm:flex-1 sm:min-w-[220px] min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white"
             >
               <option value="">-- Pilih Ujian --</option>
               {exams.map((ex) => (
@@ -714,7 +724,7 @@ export default function AdminMonitoring3DPage() {
                 setSelectedStudentId(null);
               }}
               aria-label="Filter kelas"
-              className="w-full sm:w-52 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white"
+              className="w-full sm:w-48 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white"
             >
               <option value="">Semua Kelas</option>
               {classes.map((c) => (
@@ -777,9 +787,10 @@ export default function AdminMonitoring3DPage() {
                 setCameraPreset((p) => ({ kind: "isometric", seq: p.seq + 1 }))
               }
               className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+              title="Sudut pandang di dalam ruang kelas"
             >
               <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Isometrik</span>
+              <span>Dalam Kelas</span>
             </button>
 
             <button

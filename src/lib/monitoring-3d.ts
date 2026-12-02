@@ -450,3 +450,175 @@ export function formatShortDuration(totalSeconds: number): string {
   }
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
+
+export type PersonGender = "L" | "P";
+
+export type AsnUniformKind = "keki" | "putih_hitam" | "batik" | "sepakbola";
+
+export interface AsnUniformSpec {
+  kind: AsnUniformKind;
+  dayName: string;
+  label: string;
+  shirtHex: number;
+  pantsHex: number;
+  hijabHex: number;
+  accentHex: number;
+}
+
+const DAY_NAMES_ID = [
+  "Minggu",
+  "Senin",
+  "Selasa",
+  "Rabu",
+  "Kamis",
+  "Jumat",
+  "Sabtu",
+] as const;
+
+/**
+ * Menentukan seragam pengawas ASN berdasarkan hari kalender:
+ * - Senin & Selasa: PDH Keki
+ * - Rabu: PDH Putih Hitam
+ * - Kamis: Batik ASN
+ * - Jumat: Kostum Sepakbola
+ * - Sabtu/Minggu: Batik ASN (fallback akhir pekan)
+ */
+export function getAsnProctorUniform(date: Date = new Date()): AsnUniformSpec {
+  const day = date.getDay();
+  const dayName = DAY_NAMES_ID[day] ?? "Senin";
+
+  if (day === 1 || day === 2) {
+    return {
+      kind: "keki",
+      dayName,
+      label: "PDH Keki",
+      shirtHex: 0xb89d6b,
+      pantsHex: 0xa28757,
+      hijabHex: 0x9c8254,
+      accentHex: 0x785d32,
+    };
+  }
+  if (day === 3) {
+    return {
+      kind: "putih_hitam",
+      dayName,
+      label: "Putih Hitam",
+      shirtHex: 0xf8fafc,
+      pantsHex: 0x1e293b,
+      hijabHex: 0x1e293b,
+      accentHex: 0x334155,
+    };
+  }
+  if (day === 5) {
+    return {
+      kind: "sepakbola",
+      dayName,
+      label: "Kostum Sepakbola",
+      shirtHex: 0x1d4ed8,
+      pantsHex: 0x0f172a,
+      hijabHex: 0x1e3a8a,
+      accentHex: 0xfacc15,
+    };
+  }
+  return {
+    kind: "batik",
+    dayName,
+    label: "Batik ASN",
+    shirtHex: 0x4a2c1d,
+    pantsHex: 0x1e293b,
+    hijabHex: 0x3b2316,
+    accentHex: 0xd99b38,
+  };
+}
+
+const FEMALE_NAME_TOKENS = new Set([
+  "aisya", "aisyah", "alfiyah", "amanda", "amel", "amelia", "angela", "angel",
+  "anggraini", "anggun", "anisa", "annisa", "astuti", "aulia", "ayu", "azizah",
+  "bunga", "chelsea", "chelsi", "christin", "christina", "cinta", "citra", "clara",
+  "delia", "desi", "desy", "devi", "dewi", "dhea", "diana", "dina", "dinda",
+  "eka", "elisa", "elsa", "endang", "ester", "esther", "evelyn", "fadhilah",
+  "fadilah", "fanny", "farah", "farida", "fatimah", "fatma", "febi", "febriani",
+  "fiona", "fitri", "fitria", "ghina", "gita", "gladys", "gloria", "grace",
+  "hafizah", "halimah", "hana", "handayani", "hartati", "hasanah", "hasna", "helen",
+  "hijrah", "humaira", "inayah", "indah", "intan", "irene", "izzah", "jannah",
+  "jennifer", "jessica", "julia", "kamila", "karina", "kartika", "kayla", "keisha",
+  "keysha", "khadijah", "khairunnisa", "khansa", "kirana", "kurniawati", "laila",
+  "latifah", "laura", "lestari", "lia", "lidya", "linda", "marcelina", "maria",
+  "martha", "marwah", "maryam", "maulida", "maya", "mega", "melati", "melisa",
+  "michelle", "mira", "monica", "mufidah", "mulyani", "mutia", "mutiara", "nabila",
+  "nabilah", "nadia", "nadine", "nadya", "nafisa", "naila", "najwa", "naomi",
+  "nasywa", "natalia", "natasha", "nayla", "nia", "ningrum", "ningsih", "nisa",
+  "novi", "novita", "nur", "nurul", "olivia", "patricia", "pratiwi", "priscilla",
+  "purwanti", "puspa", "putri", "qonita", "rachel", "rahma", "rahmatia", "rahmawati",
+  "raisa", "raisha", "ramadhani", "rani", "ratna", "raudhatul", "rebecca", "regina",
+  "reina", "rina", "rini", "riska", "rizka", "rohayati", "rosita", "sabrina",
+  "safira", "safitri", "sakinah", "salma", "salsa", "salsabila", "santi", "sarah",
+  "sari", "sartika", "selvi", "septiani", "setiawati", "shafira", "shakira", "sharon",
+  "sherly", "shinta", "silvia", "sinta", "siti", "sofia", "sri", "stephanie",
+  "suci", "sulastri", "sumarni", "susanti", "syahira", "syakira", "syifa", "tania",
+  "tasya", "tessa", "tiara", "tsabita", "utami", "vanessa", "velin", "veronica",
+  "victoria", "vina", "viona", "wahyuni", "wardah", "wati", "widya", "widyawati",
+  "windi", "wulan", "yanti", "yasmin", "yohana", "yulia", "yuliani", "yuni",
+  "zahira", "zahra", "zakiyah", "zalfa", "zaskia",
+]);
+
+const MALE_NAME_TOKENS = new Set([
+  "abdul", "adit", "aditya", "agung", "agus", "ahmad", "akbar", "aldi", "alif",
+  "alvaro", "alvin", "andi", "andre", "andreas", "andrew", "angga", "arif", "arsya",
+  "arya", "athar", "azzam", "bagas", "bagus", "bambang", "bayu", "bima", "budi",
+  "cahyo", "chandra", "christian", "christopher", "daffa", "dani", "daniel", "danish",
+  "david", "dedi", "deni", "dimas", "doni", "dzaky", "eko", "elvano", "faiz",
+  "fajar", "farel", "farhan", "farrel", "fauzan", "fauzi", "febrian", "ferdi",
+  "fery", "fikri", "gabriel", "galih", "gibran", "gilang", "hafiz", "haikal",
+  "hanif", "hendra", "hendri", "heri", "herman", "ibnu", "ilham", "imam", "indra",
+  "iqbal", "irfan", "irwan", "ismail", "ivan", "jeremy", "joko", "jonathan",
+  "joshua", "kenzie", "kenzo", "kevin", "kurniawan", "lukman", "matthew", "maulana",
+  "michael", "moh", "mohammad", "muh", "muhammad", "naufal", "nugroho", "panji",
+  "pratama", "putra", "raditya", "rafa", "rafael", "rafi", "rahmat", "raihan",
+  "rama", "ramadhan", "randi", "rasya", "rasyid", "rayhan", "rendi", "reyhan",
+  "reza", "richard", "ridho", "ridwan", "rifki", "rifqi", "riki", "rio", "riski",
+  "rizal", "rizki", "rizky", "ryan", "samuel", "satria", "setiawan", "slamet",
+  "steven", "surya", "syahrul", "taufik", "tegar", "teguh", "timothy", "wahyu",
+  "wawan", "wibowo", "william", "yoga", "yogi", "yohanes", "yuda", "yudha", "yusuf",
+  "zaki", "zaky", "zidan", "zidane",
+]);
+
+/**
+ * Membedakan siswa laki-laki ("L") dan perempuan ("P") dari kolom gender eksplisit
+ * bila tersedia, atau inferensi deterministik berdasarkan nama Indonesia.
+ */
+export function inferStudentGender(
+  nama: string,
+  explicitGender?: string | null
+): PersonGender {
+  const g = (explicitGender || "").trim().toLowerCase();
+  if (g === "p" || g === "f" || g.startsWith("perempuan") || g.startsWith("wanita")) {
+    return "P";
+  }
+  if (g === "l" || g === "m" || g.startsWith("laki") || g.startsWith("pria")) {
+    return "L";
+  }
+
+  const tokens = nama
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+  for (const tok of tokens) {
+    if (FEMALE_NAME_TOKENS.has(tok)) return "P";
+    if (MALE_NAME_TOKENS.has(tok)) return "L";
+  }
+
+  // Heuristik akhiran nama depan khas Indonesia bila tidak ada di kamus
+  const first = tokens[0] ?? "";
+  if (
+    first.length >= 4 &&
+    /(ah|ia|na|ni|ra|ri|sa|si|ta|ti|wa|ya|la|in)$/.test(first) &&
+    !/(dra|tra|pta|rya|gga|fqa|dza|sya)$/.test(first)
+  ) {
+    return "P";
+  }
+
+  return "L";
+}
