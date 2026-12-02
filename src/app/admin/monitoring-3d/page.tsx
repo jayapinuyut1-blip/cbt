@@ -32,6 +32,7 @@ import {
   Copy,
   Eye,
   Footprints,
+  Gauge,
   KeyRound,
   Layers,
   Maximize2,
@@ -105,6 +106,7 @@ export default function AdminMonitoring3DPage() {
 
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [is3DFullscreen, setIs3DFullscreen] = useState(false);
+  const [lowPerfMode, setLowPerfMode] = useState(false);
   const [showTokenModal, setShowTokenModal] = useState(false);
   const [nonHijabStudentIds, setNonHijabStudentIds] = useState<Set<string>>(
     () => new Set()
@@ -114,6 +116,29 @@ export default function AdminMonitoring3DPage() {
   const [bannerToast, setBannerToast] = useState<string>("");
 
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
+  const realtimeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("cbt_monitoring_3d_low_perf") === "1") {
+        setLowPerfMode(true);
+      }
+    } catch {
+      // abaikan bila localStorage dibatasi
+    }
+  }, []);
+
+  const toggleLowPerfMode = useCallback(() => {
+    setLowPerfMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("cbt_monitoring_3d_low_perf", next ? "1" : "0");
+      } catch {
+        // abaikan
+      }
+      return next;
+    });
+  }, []);
 
   const todayDayKey = new Date(nowMs).toDateString();
   const todayAsnUniform = useMemo(
@@ -372,9 +397,19 @@ export default function AdminMonitoring3DPage() {
     loadMonitoring();
   }, [loadMonitoring]);
 
-  // Realtime + fallback auto-refresh tiap 15 detik
+  // Realtime (dengan debounce 800ms agar tidak memicu rebuild beruntun) + fallback auto-refresh tiap 15 detik
   useEffect(() => {
     if (!selectedExamId) return;
+    const scheduleReload = () => {
+      if (realtimeTimerRef.current) clearTimeout(realtimeTimerRef.current);
+      realtimeTimerRef.current = setTimeout(() => {
+        realtimeTimerRef.current = null;
+        if (!document.hidden) {
+          loadMonitoring();
+        }
+      }, 800);
+    };
+
     const channel = supabase
       .channel(`monitoring-3d-exam-${selectedExamId}`)
       .on(
@@ -385,17 +420,17 @@ export default function AdminMonitoring3DPage() {
           table: "attempts",
           filter: `exam_id=eq.${selectedExamId}`,
         },
-        () => loadMonitoring()
+        scheduleReload
       )
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "attempt_logs" },
-        () => loadMonitoring()
+        scheduleReload
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "answers" },
-        () => loadMonitoring()
+        scheduleReload
       )
       .subscribe();
 
@@ -406,12 +441,22 @@ export default function AdminMonitoring3DPage() {
     }, 15000);
 
     return () => {
+      if (realtimeTimerRef.current) {
+        clearTimeout(realtimeTimerRef.current);
+        realtimeTimerRef.current = null;
+      }
       clearInterval(poll);
       supabase.removeChannel(channel);
     };
   }, [supabase, selectedExamId, loadMonitoring]);
 
-  const selectedExam = exams.find((e) => String(e.id) === selectedExamId);
+  const selectedExam = useMemo(
+    () => exams.find((e) => String(e.id) === selectedExamId),
+    [exams, selectedExamId]
+  );
+
+  // Evaluasi status idle per kelipatan 15 detik agar scene 3D TIDAK rebuild tiap 1 detik
+  const idleBucketMs = Math.floor(nowMs / 15000) * 15000;
 
   const sceneData = useMemo(() => {
     const fallbackTotal =
@@ -424,9 +469,17 @@ export default function AdminMonitoring3DPage() {
       answerCounts,
       logs,
       fallbackTotalQuestions: fallbackTotal,
-      nowMs: Math.floor(nowMs / 15000) * 15000, // Evaluasi idle tiap 15 detik agar scene 3D tidak rebuild tiap detik
+      nowMs: idleBucketMs,
     });
-  }, [students, attempts, answerCounts, logs, selectedExam, examQuestionCount, nowMs]);
+  }, [
+    students,
+    attempts,
+    answerCounts,
+    logs,
+    selectedExam,
+    examQuestionCount,
+    idleBucketMs,
+  ]);
 
   const selectedSeat = useMemo(
     () =>
@@ -976,6 +1029,30 @@ export default function AdminMonitoring3DPage() {
 
             <button
               type="button"
+              onClick={toggleLowPerfMode}
+              aria-pressed={lowPerfMode}
+              className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition"
+              style={
+                lowPerfMode
+                  ? {
+                      backgroundColor: "var(--cbt-accent-soft)",
+                      color: "var(--cbt-accent)",
+                      borderColor: "var(--cbt-nav-active-ring)",
+                    }
+                  : {
+                      backgroundColor: "var(--cbt-surface-subtle)",
+                      color: "var(--cbt-text)",
+                      borderColor: "var(--cbt-border)",
+                    }
+              }
+              title="Aktifkan Mode Ringan (matikan bayangan & turunkan beban GPU untuk laptop standar)"
+            >
+              <Gauge className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{lowPerfMode ? "Ringan: Aktif" : "Mode Ringan"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() =>
                 setLabelMode((m) => (m === "all" ? "selected" : "all"))
               }
@@ -1017,6 +1094,7 @@ export default function AdminMonitoring3DPage() {
           zones={sceneData.zones}
           examTitle={selectedExam?.judul}
           patrolTriggerSeq={patrolTriggerSeq}
+          performanceMode={lowPerfMode ? "light" : "balanced"}
           nonHijabStudentIds={nonHijabStudentIds}
           isNonIslamicExam={isSelectedExamNonIslamic}
           selectedStudentId={selectedStudentId}
@@ -1137,6 +1215,33 @@ export default function AdminMonitoring3DPage() {
                   <span className="hidden sm:inline">Token</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={toggleLowPerfMode}
+                aria-pressed={lowPerfMode}
+                aria-label={
+                  lowPerfMode ? "Matikan mode ringan 3D" : "Aktifkan mode ringan 3D"
+                }
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl border shadow-xs text-xs font-semibold cursor-pointer"
+                style={
+                  lowPerfMode
+                    ? {
+                        backgroundColor: "var(--cbt-accent-soft)",
+                        color: "var(--cbt-accent)",
+                        borderColor: "var(--cbt-nav-active-ring)",
+                      }
+                    : {
+                        backgroundColor: "var(--cbt-surface)",
+                        color: "var(--cbt-text)",
+                        borderColor: "var(--cbt-border)",
+                      }
+                }
+                title="Mode Ringan untuk hemat GPU"
+              >
+                <Gauge className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Ringan</span>
+              </button>
 
               <button
                 type="button"
