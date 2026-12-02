@@ -6,11 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { formatDateTime } from "@/lib/format";
 import {
+  AUTO_TOUR_INTERVAL_MS,
   buildMonitoring3DSceneData,
   evaluateScheduleAlert,
   formatShortDuration,
   getAsnProctorUniform,
   isNonIslamicReligionExam,
+  pickNextAutoTourTarget,
   SEAT_STATUS_META,
   type MonitoringAttemptLite,
   type MonitoringLogLite,
@@ -40,6 +42,7 @@ import {
   RefreshCw,
   Search,
   Table2,
+  Video,
   Volume2,
   VolumeX,
   X,
@@ -107,6 +110,10 @@ export default function AdminMonitoring3DPage() {
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [is3DFullscreen, setIs3DFullscreen] = useState(false);
   const [lowPerfMode, setLowPerfMode] = useState(false);
+  const [autoTourEnabled, setAutoTourEnabled] = useState(false);
+  const [spotlightStudentId, setSpotlightStudentId] = useState<string | null>(
+    null
+  );
   const [showTokenModal, setShowTokenModal] = useState(false);
   const [nonHijabStudentIds, setNonHijabStudentIds] = useState<Set<string>>(
     () => new Set()
@@ -117,6 +124,8 @@ export default function AdminMonitoring3DPage() {
 
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const realtimeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoTourStepRef = useRef(0);
+  const lastSpotlightIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     try {
@@ -488,6 +497,57 @@ export default function AdminMonitoring3DPage() {
         : null,
     [sceneData.seats, selectedStudentId]
   );
+
+  const spotlightSeat = useMemo(
+    () =>
+      spotlightStudentId
+        ? sceneData.seats.find((s) => s.student.id === spotlightStudentId) || null
+        : null,
+    [sceneData.seats, spotlightStudentId]
+  );
+
+  // Mode Sorot Kamera Otomatis Acak (berjeda otomatis saat drawer siswa / modal token terbuka)
+  const seatsRef = useRef(sceneData.seats);
+  seatsRef.current = sceneData.seats;
+
+  useEffect(() => {
+    if (!autoTourEnabled) {
+      setSpotlightStudentId(null);
+      autoTourStepRef.current = 0;
+      return;
+    }
+    if (selectedStudentId || showTokenModal) return;
+
+    const advanceSpotlight = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      const currentSeats = seatsRef.current;
+      if (currentSeats.length === 0) return;
+
+      autoTourStepRef.current += 1;
+      const target = pickNextAutoTourTarget({
+        seats: currentSeats,
+        lastStudentId: lastSpotlightIdRef.current,
+        stepCount: autoTourStepRef.current,
+      });
+      if (!target) return;
+
+      if (target.kind === "overview") {
+        setSpotlightStudentId(null);
+        setCameraPreset((p) => ({ kind: "isometric", seq: p.seq + 1 }));
+      } else {
+        lastSpotlightIdRef.current = target.seat.student.id;
+        setSpotlightStudentId(target.seat.student.id);
+        setFocusRequest((f) => ({
+          studentId: target.seat.student.id,
+          seq: (f?.seq || 0) + 1,
+        }));
+      }
+    };
+
+    advanceSpotlight();
+    const id = setInterval(advanceSpotlight, AUTO_TOUR_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [autoTourEnabled, selectedStudentId, showTokenModal]);
 
   // Daftar peserta bermasalah (terkunci di depan, lalu idle > 3 menit) untuk tombol Sorot Alert
   const alertSeats = useMemo(() => {
@@ -1029,6 +1089,31 @@ export default function AdminMonitoring3DPage() {
 
             <button
               type="button"
+              onClick={() => setAutoTourEnabled((v) => !v)}
+              disabled={sceneData.seats.length === 0}
+              aria-pressed={autoTourEnabled}
+              className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-45 transition"
+              style={
+                autoTourEnabled
+                  ? {
+                      backgroundColor: "var(--cbt-accent-soft)",
+                      color: "var(--cbt-accent)",
+                      borderColor: "var(--cbt-nav-active-ring)",
+                    }
+                  : {
+                      backgroundColor: "var(--cbt-surface-subtle)",
+                      color: "var(--cbt-text)",
+                      borderColor: "var(--cbt-border)",
+                    }
+              }
+              title="Sorot kamera otomatis secara acak ke siswa tiap 7 detik (prioritas siswa terkunci)"
+            >
+              <Video className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{autoTourEnabled ? "Sorot: Aktif" : "Sorot Acak"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={toggleLowPerfMode}
               aria-pressed={lowPerfMode}
               className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition"
@@ -1098,6 +1183,7 @@ export default function AdminMonitoring3DPage() {
           nonHijabStudentIds={nonHijabStudentIds}
           isNonIslamicExam={isSelectedExamNonIslamic}
           selectedStudentId={selectedStudentId}
+          spotlightStudentId={spotlightStudentId}
           labelMode={labelMode}
           cameraPreset={cameraPreset}
           focusRequest={focusRequest}
@@ -1197,6 +1283,33 @@ export default function AdminMonitoring3DPage() {
               >
                 <Footprints className="w-4 h-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Patroli</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAutoTourEnabled((v) => !v)}
+                disabled={sceneData.seats.length === 0}
+                aria-pressed={autoTourEnabled}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl border shadow-xs text-xs font-semibold cursor-pointer disabled:opacity-45"
+                style={
+                  autoTourEnabled
+                    ? {
+                        backgroundColor: "var(--cbt-accent-soft)",
+                        color: "var(--cbt-accent)",
+                        borderColor: "var(--cbt-nav-active-ring)",
+                      }
+                    : {
+                        backgroundColor: "var(--cbt-surface)",
+                        color: "var(--cbt-text)",
+                        borderColor: "var(--cbt-border)",
+                      }
+                }
+                title="Sorot kamera otomatis acak ke tiap siswa"
+              >
+                <Video className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">
+                  {autoTourEnabled ? "Sorot: Aktif" : "Sorot Acak"}
+                </span>
               </button>
 
               {activeDisplayToken && (
@@ -1443,6 +1556,46 @@ export default function AdminMonitoring3DPage() {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Indikator Mode Sorot Otomatis Acak + Tombol Hentikan (R-39) */}
+        {autoTourEnabled && !selectedSeat && !showTokenModal && (
+          <div
+            role="status"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[calc(100%-1.5rem)] cbt-surface border rounded-2xl shadow-md px-3 py-2 flex items-center gap-2.5 text-xs"
+          >
+            <Video
+              className="w-4 h-4 shrink-0"
+              style={{ color: "var(--cbt-accent)" }}
+              aria-hidden="true"
+            />
+            {spotlightSeat ? (
+              <button
+                type="button"
+                onClick={() => setSelectedStudentId(spotlightSeat.student.id)}
+                className="text-left min-w-0 truncate hover:underline cursor-pointer"
+                title="Klik untuk membuka detail & tindakan pengawas siswa ini"
+              >
+                <span style={{ color: "var(--cbt-muted)" }}>Menyorot:</span>{" "}
+                <strong>{spotlightSeat.student.nama}</strong>{" "}
+                <span style={{ color: "var(--cbt-muted)" }}>
+                  ({spotlightSeat.kelasName} •{" "}
+                  {SEAT_STATUS_META[spotlightSeat.status].label})
+                </span>
+              </button>
+            ) : (
+              <span className="font-semibold truncate">
+                Sorot Otomatis: Tampilan Penuh Ruangan
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setAutoTourEnabled(false)}
+              className="inline-flex items-center justify-center min-h-[36px] px-2.5 py-1 rounded-xl cbt-surface-subtle border text-[11px] font-bold shrink-0 cursor-pointer hover:opacity-90"
+            >
+              Hentikan
+            </button>
           </div>
         )}
 

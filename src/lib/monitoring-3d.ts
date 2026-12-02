@@ -859,3 +859,41 @@ export function buildProctorSafePath(
   points.push({ x: dest.x, z: dest.z });
   return points;
 }
+
+export const AUTO_TOUR_INTERVAL_MS = 7000;
+
+export type AutoTourTarget =
+  | { kind: "overview" }
+  | { kind: "student"; seat: MonitoringSeatNode };
+
+/**
+ * Memilih target sorot kamera otomatis berikutnya:
+ * - Setiap 5 langkah sekali (bila peserta > 1) kembali sebentar ke tampilan penuh kelas
+ * - Memprioritaskan siswa TERKUNCI bila ada
+ * - Memilih siswa secara acak tanpa mengulang siswa yang sama berturut-turut.
+ */
+export function pickNextAutoTourTarget(params: {
+  seats: MonitoringSeatNode[];
+  lastStudentId: string | null;
+  stepCount: number;
+  random?: () => number;
+}): AutoTourTarget | null {
+  const { seats, lastStudentId, stepCount, random = Math.random } = params;
+  if (seats.length === 0) return null;
+
+  if (seats.length > 1 && stepCount > 0 && stepCount % 5 === 0) {
+    return { kind: "overview" };
+  }
+
+  const locked = seats.filter((s) => s.status === "terkunci");
+  const poolBase = locked.length > 0 ? locked : seats;
+  const nonRepeat =
+    poolBase.length > 1 && lastStudentId
+      ? poolBase.filter((s) => s.student.id !== lastStudentId)
+      : poolBase;
+  const pool = nonRepeat.length > 0 ? nonRepeat : poolBase;
+
+  const r = Math.min(0.999999, Math.max(0, random()));
+  const idx = Math.floor(r * pool.length);
+  return { kind: "student", seat: pool[idx] };
+}

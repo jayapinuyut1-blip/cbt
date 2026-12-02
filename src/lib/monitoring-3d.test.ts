@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUTO_TOUR_INTERVAL_MS,
   buildLatestAttemptMap,
   buildMonitoring3DSceneData,
   buildProctorSafePath,
@@ -12,6 +13,7 @@ import {
   IDLE_THRESHOLD_MS,
   inferStudentGender,
   isNonIslamicReligionExam,
+  pickNextAutoTourTarget,
   pickZoneProctorAlertTarget,
   PROCTOR_PATROL_INTERVAL_MS,
   shouldStudentWearHijab,
@@ -372,5 +374,63 @@ describe("evaluateScheduleAlert", () => {
       x: firstTarget!.inspectX,
       z: firstTarget!.inspectZ,
     });
+  });
+
+  it("memilih target sorot kamera otomatis acak, memprioritaskan terkunci, dan tidak mengulang siswa sama", () => {
+    const nowMs = new Date("2026-12-03T08:00:00Z").getTime();
+    const students = [
+      makeStudent("s1", "Andini Rahmawati", 1, "X Geologi"),
+      makeStudent("s2", "Bella Mamuaya", 1, "X Geologi"),
+      makeStudent("s3", "Rifki Pratama", 1, "X Geologi"),
+    ];
+    const scene = buildMonitoring3DSceneData({
+      students,
+      attempts: [],
+      answerCounts: {},
+      logs: [],
+      fallbackTotalQuestions: 10,
+      nowMs,
+    });
+
+    expect(AUTO_TOUR_INTERVAL_MS).toBe(7000);
+    expect(
+      pickNextAutoTourTarget({ seats: [], lastStudentId: null, stepCount: 0 })
+    ).toBeNull();
+
+    // Tidak mengulang siswa s1 berturut-turut
+    const pick1 = pickNextAutoTourTarget({
+      seats: scene.seats,
+      lastStudentId: "s1",
+      stepCount: 1,
+      random: () => 0,
+    });
+    expect(pick1?.kind).toBe("student");
+    if (pick1?.kind === "student") {
+      expect(pick1.seat.student.id).not.toBe("s1");
+    }
+
+    // Langkah ke-5 kembali ke tampilan overview penuh kelas
+    const pickOverview = pickNextAutoTourTarget({
+      seats: scene.seats,
+      lastStudentId: "s2",
+      stepCount: 5,
+      random: () => 0.5,
+    });
+    expect(pickOverview).toEqual({ kind: "overview" });
+
+    // Jika ada siswa terkunci, diprioritaskan
+    const withLocked = scene.seats.map((s) =>
+      s.student.id === "s3" ? { ...s, status: "terkunci" as const } : s
+    );
+    const pickLocked = pickNextAutoTourTarget({
+      seats: withLocked,
+      lastStudentId: "s1",
+      stepCount: 2,
+      random: () => 0.1,
+    });
+    expect(pickLocked?.kind).toBe("student");
+    if (pickLocked?.kind === "student") {
+      expect(pickLocked.seat.student.id).toBe("s3");
+    }
   });
 });

@@ -34,6 +34,7 @@ interface Monitoring3DSceneProps {
   nonHijabStudentIds?: ReadonlySet<string>;
   isNonIslamicExam?: boolean;
   selectedStudentId: string | null;
+  spotlightStudentId?: string | null;
   labelMode: "all" | "selected";
   cameraPreset: { kind: CameraPreset; seq: number };
   focusRequest: { studentId: string; seq: number } | null;
@@ -1152,6 +1153,7 @@ export default function Monitoring3DScene({
   nonHijabStudentIds,
   isNonIslamicExam = false,
   selectedStudentId,
+  spotlightStudentId = null,
   labelMode,
   cameraPreset,
   focusRequest,
@@ -1316,6 +1318,11 @@ export default function Monitoring3DScene({
     controls.maxDistance = 64;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
     controls.target.set(0, 1.1, -1.5);
+    // Hentikan animasi kamera otomatis bila user menggerakkan kamera manual
+    const handleControlStart = () => {
+      cameraAnimRef.current.active = false;
+    };
+    controls.addEventListener("start", handleControlStart);
     controlsRef.current = controls;
 
     // Pencahayaan interior modern hangat (shadow map 1024px hemat GPU)
@@ -1625,6 +1632,7 @@ export default function Monitoring3DScene({
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
       renderer.domElement.removeEventListener("pointermove", handlePointerMove);
+      controls.removeEventListener("start", handleControlStart);
       selectRingGeo.dispose();
       selectRingMat.dispose();
       sharedTexturesRef.current.set.forEach((t) => t.dispose());
@@ -2558,11 +2566,12 @@ export default function Monitoring3DScene({
   useEffect(() => {
     const ring = selectRingMeshRef.current;
     if (!ring) return;
-    if (!selectedStudentId) {
+    const activeHighlightId = selectedStudentId || spotlightStudentId;
+    if (!activeHighlightId) {
       ring.visible = false;
       return;
     }
-    const seat = seats.find((s) => s.student.id === selectedStudentId);
+    const seat = seats.find((s) => s.student.id === activeHighlightId);
     if (!seat) {
       ring.visible = false;
       return;
@@ -2571,7 +2580,7 @@ export default function Monitoring3DScene({
     (ring.material as THREE.MeshBasicMaterial).color.set(palette.accentHex);
     ring.position.set(seat.position.x, 0.11, seat.position.z + 0.12);
     ring.visible = true;
-  }, [selectedStudentId, seats, themeRevision]);
+  }, [selectedStudentId, spotlightStudentId, seats, themeRevision]);
 
   // Animasi perpindahan kamera untuk preset sudut pandang
   useEffect(() => {
@@ -2617,14 +2626,15 @@ export default function Monitoring3DScene({
     });
   }, [patrolTriggerSeq]);
 
-  // Terbangkan kamera ke meja siswa tertentu
+  // Terbangkan kamera ke meja siswa tertentu dengan variasi sudut kiri/kanan halus
   useEffect(() => {
     if (!focusRequest) return;
     const pos = seatPositionsRef.current.get(focusRequest.studentId);
     if (!pos) return;
+    const sideOffset = focusRequest.seq % 2 === 0 ? 2.2 : -2.2;
     cameraAnimRef.current = {
       active: true,
-      targetPos: new THREE.Vector3(pos.x + 2.4, 3.6, pos.z + 4.0),
+      targetPos: new THREE.Vector3(pos.x + sideOffset, 3.45, pos.z + 3.9),
       targetLook: new THREE.Vector3(pos.x, 1.0, pos.z),
     };
   }, [focusRequest]);
