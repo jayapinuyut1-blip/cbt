@@ -12,6 +12,7 @@ import {
   pickZoneProctorAlertTarget,
   PROCTOR_PATROL_INTERVAL_MS,
   SEAT_STATUS_META,
+  shouldStudentWearHijab,
   type AsnUniformSpec,
   type MonitoringClassZone,
   type MonitoringSeatNode,
@@ -28,6 +29,8 @@ interface Monitoring3DSceneProps {
   zones: MonitoringClassZone[];
   examTitle?: string;
   patrolTriggerSeq?: number;
+  nonHijabStudentIds?: ReadonlySet<string>;
+  isNonIslamicExam?: boolean;
   selectedStudentId: string | null;
   labelMode: "all" | "selected";
   cameraPreset: { kind: CameraPreset; seq: number };
@@ -863,18 +866,24 @@ function createPottedPlantMesh(assets: {
 interface PersonAssets {
   headGeo: THREE.SphereGeometry;
   hairCapGeo: THREE.SphereGeometry;
+  femaleHairBackGeo: THREE.CylinderGeometry;
   hijabWrapGeo: THREE.SphereGeometry;
   hijabDrapeGeo: THREE.ConeGeometry;
   torsoGeo: THREE.BoxGeometry;
+  hipGeo: THREE.BoxGeometry;
   armGeo: THREE.CylinderGeometry;
+  handGeo: THREE.SphereGeometry;
   legGeo: THREE.CylinderGeometry;
+  shoeGeo: THREE.BoxGeometry;
   standingSkirtGeo: THREE.CylinderGeometry;
   sittingSkirtGeo: THREE.BoxGeometry;
+  sittingSkirtFrontGeo: THREE.BoxGeometry;
   clipboardGeo: THREE.BoxGeometry;
   studentShirtMat: THREE.MeshStandardMaterial;
   studentIdleShirtMat: THREE.MeshStandardMaterial;
   studentGreyPantsMat: THREE.MeshStandardMaterial;
   studentHijabMat: THREE.MeshStandardMaterial;
+  shoeMat: THREE.MeshStandardMaterial;
   proctorUniformMat: THREE.MeshStandardMaterial;
   proctorPantsMat: THREE.MeshStandardMaterial;
   proctorHijabMat: THREE.MeshStandardMaterial;
@@ -883,210 +892,238 @@ interface PersonAssets {
   hairMats: THREE.MeshStandardMaterial[];
 }
 
+interface StudentRig {
+  root: THREE.Group;
+  upperBody: THREE.Group;
+  headGroup: THREE.Group;
+  leftArmPivot: THREE.Group;
+  rightArmPivot: THREE.Group;
+  status: MonitoringSeatStatus;
+  phase: number;
+}
+
 /**
- * Karakter manusia 3D:
- * - Siswa SMK seragam putih abu-abu (laki-laki celana abu-abu & rambut pendek;
- *   perempuan berhijab putih + rok panjang abu-abu).
- * - Pengawas ASN sesuai jadwal seragam harian (keki, putih hitam, batik, kostum sepakbola)
- *   dengan pembeda laki-laki & perempuan berhijab.
+ * Membangun karakter siswa SMK berseragam putih abu-abu dalam posisi duduk natural di kursi:
+ * - Panggul & paha menempel rapi di dudukan kursi, kaki menekuk ke lantai lengkap dengan sepatu
+ * - Perempuan berhijab putih (atau rambut panjang rapi tanpa hijab untuk siswi Agama Kristen)
+ * - Sendi pinggang, bahu, dan leher terartikulasi untuk gerakan mengetik/menoleh natural.
  */
-function createPersonMesh(params: {
+function createSeatedStudentRig(params: {
   assets: PersonAssets;
-  role: "student" | "proctor";
   gender: PersonGender;
-  status?: MonitoringSeatStatus;
-  variantIdx?: number;
-}): THREE.Group {
-  const { assets, role, gender, status = "mengerjakan", variantIdx = 0 } = params;
-  const person = new THREE.Group();
+  wearsHijab: boolean;
+  status: MonitoringSeatStatus;
+  variantIdx: number;
+}): StudentRig {
+  const { assets, gender, wearsHijab, status, variantIdx } = params;
+  const root = new THREE.Group();
 
   const skinMat = assets.skinMats[variantIdx % assets.skinMats.length];
   const hairMat = assets.hairMats[variantIdx % assets.hairMats.length];
   const isFemale = gender === "P";
-
-  const addHeadAndCrown = (
-    headY: number,
-    headZ: number,
-    hijabMat: THREE.MeshStandardMaterial
-  ) => {
-    const head = new THREE.Mesh(assets.headGeo, skinMat);
-    head.position.set(0, headY, headZ);
-    head.castShadow = true;
-    person.add(head);
-
-    if (isFemale) {
-      // Hijab menutup bagian atas, samping, dan belakang kepala (wajah tetap terlihat ke +Z)
-      const wrap = new THREE.Mesh(assets.hijabWrapGeo, hijabMat);
-      wrap.position.set(0, headY + 0.015, headZ - 0.028);
-      wrap.castShadow = true;
-      person.add(wrap);
-
-      // Juntai kerudung menutup leher, bahu, dan dada atas
-      const drape = new THREE.Mesh(assets.hijabDrapeGeo, hijabMat);
-      drape.position.set(0, headY - 0.19, headZ - 0.01);
-      drape.castShadow = true;
-      person.add(drape);
-    } else {
-      const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
-      hair.position.set(0, headY + 0.04, headZ - 0.01);
-      person.add(hair);
-    }
-  };
-
-  if (role === "proctor") {
-    if (isFemale) {
-      // Pengawas perempuan memakai rok/bawahan seragam ASN + hijab serasi
-      const skirt = new THREE.Mesh(assets.standingSkirtGeo, assets.proctorPantsMat);
-      skirt.position.set(0, 0.38, 0);
-      skirt.scale.set(1.06, 1.05, 1.06);
-      skirt.castShadow = true;
-      person.add(skirt);
-    } else {
-      const leftLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
-      leftLeg.position.set(-0.1, 0.38, 0);
-      leftLeg.castShadow = true;
-      person.add(leftLeg);
-
-      const rightLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
-      rightLeg.position.set(0.1, 0.38, 0);
-      rightLeg.castShadow = true;
-      person.add(rightLeg);
-    }
-
-    const torso = new THREE.Mesh(assets.torsoGeo, assets.proctorUniformMat);
-    torso.position.set(0, 1.0, 0);
-    torso.scale.set(1.08, 1.08, 1.05);
-    torso.castShadow = true;
-    person.add(torso);
-
-    const leftArm = new THREE.Mesh(assets.armGeo, assets.proctorUniformMat);
-    leftArm.position.set(-0.27, 0.96, 0.06);
-    leftArm.rotation.x = -0.35;
-    person.add(leftArm);
-
-    const rightArm = new THREE.Mesh(assets.armGeo, assets.proctorUniformMat);
-    rightArm.position.set(0.25, 0.98, 0.22);
-    rightArm.rotation.x = -1.05;
-    person.add(rightArm);
-
-    const board = new THREE.Mesh(assets.clipboardGeo, assets.clipboardMat);
-    board.position.set(0.16, 0.95, 0.42);
-    board.rotation.x = -0.5;
-    person.add(board);
-
-    addHeadAndCrown(1.48, 0, assets.proctorHijabMat);
-    return person;
-  }
-
-  // Siswa SMK seragam putih abu-abu
-  const isStanding = status === "belum";
-  const shirtMat = isStanding
-    ? assets.studentIdleShirtMat
-    : assets.studentShirtMat;
+  const shirtMat =
+    status === "belum" ? assets.studentIdleShirtMat : assets.studentShirtMat;
   const bottomMat = assets.studentGreyPantsMat;
 
-  if (isStanding) {
-    if (isFemale) {
-      const skirt = new THREE.Mesh(assets.standingSkirtGeo, bottomMat);
-      skirt.position.set(0, 0.36, 0);
-      skirt.castShadow = true;
-      person.add(skirt);
-    } else {
-      const leftLeg = new THREE.Mesh(assets.legGeo, bottomMat);
-      leftLeg.position.set(-0.09, 0.36, 0);
-      leftLeg.castShadow = true;
-      person.add(leftLeg);
+  // 1. Bagian bawah duduk menempel pada kursi (kursi top y = 0.47, lantai y = 0.04)
+  if (isFemale) {
+    const skirtLap = new THREE.Mesh(assets.sittingSkirtGeo, bottomMat);
+    skirtLap.position.set(0, 0.51, 0.1);
+    skirtLap.castShadow = true;
+    root.add(skirtLap);
 
-      const rightLeg = new THREE.Mesh(assets.legGeo, bottomMat);
-      rightLeg.position.set(0.09, 0.36, 0);
-      rightLeg.castShadow = true;
-      person.add(rightLeg);
+    const skirtFront = new THREE.Mesh(assets.sittingSkirtFrontGeo, bottomMat);
+    skirtFront.position.set(0, 0.31, 0.28);
+    skirtFront.castShadow = true;
+    root.add(skirtFront);
+
+    for (const sx of [-0.09, 0.09]) {
+      const shoe = new THREE.Mesh(assets.shoeGeo, assets.shoeMat);
+      shoe.position.set(sx, 0.06, 0.31);
+      shoe.castShadow = true;
+      root.add(shoe);
     }
-
-    const torso = new THREE.Mesh(assets.torsoGeo, shirtMat);
-    torso.position.set(0, 0.96, 0);
-    torso.castShadow = true;
-    person.add(torso);
-
-    const leftArm = new THREE.Mesh(assets.armGeo, shirtMat);
-    leftArm.position.set(-0.25, 0.92, 0);
-    person.add(leftArm);
-
-    const rightArm = new THREE.Mesh(assets.armGeo, shirtMat);
-    rightArm.position.set(0.25, 0.92, 0);
-    person.add(rightArm);
-
-    addHeadAndCrown(1.4, 0, assets.studentHijabMat);
   } else {
-    if (isFemale) {
-      // Rok abu-abu panjang rapi saat duduk
-      const skirtLap = new THREE.Mesh(assets.sittingSkirtGeo, bottomMat);
-      skirtLap.position.set(0, 0.48, 0.14);
-      skirtLap.castShadow = true;
-      person.add(skirtLap);
+    const hip = new THREE.Mesh(assets.hipGeo, bottomMat);
+    hip.position.set(0, 0.51, -0.02);
+    hip.castShadow = true;
+    root.add(hip);
 
-      const skirtLower = new THREE.Mesh(assets.sittingSkirtGeo, bottomMat);
-      skirtLower.position.set(0, 0.24, 0.28);
-      skirtLower.scale.set(0.95, 2.2, 0.46);
-      skirtLower.castShadow = true;
-      person.add(skirtLower);
-    } else {
-      const leftThigh = new THREE.Mesh(assets.legGeo, bottomMat);
-      leftThigh.position.set(-0.09, 0.48, 0.14);
-      leftThigh.rotation.x = Math.PI / 2;
-      leftThigh.scale.set(0.95, 0.65, 0.95);
-      person.add(leftThigh);
+    for (const sx of [-0.095, 0.095]) {
+      const thigh = new THREE.Mesh(assets.legGeo, bottomMat);
+      thigh.position.set(sx, 0.51, 0.13);
+      thigh.rotation.x = Math.PI / 2;
+      thigh.scale.set(0.92, 0.58, 0.92);
+      thigh.castShadow = true;
+      root.add(thigh);
 
-      const rightThigh = new THREE.Mesh(assets.legGeo, bottomMat);
-      rightThigh.position.set(0.09, 0.48, 0.14);
-      rightThigh.rotation.x = Math.PI / 2;
-      rightThigh.scale.set(0.95, 0.65, 0.95);
-      person.add(rightThigh);
+      const shin = new THREE.Mesh(assets.legGeo, bottomMat);
+      shin.position.set(sx, 0.27, 0.29);
+      shin.scale.set(0.86, 0.62, 0.86);
+      shin.castShadow = true;
+      root.add(shin);
 
-      const leftShin = new THREE.Mesh(assets.legGeo, bottomMat);
-      leftShin.position.set(-0.09, 0.24, 0.3);
-      leftShin.scale.set(0.9, 0.68, 0.9);
-      person.add(leftShin);
-
-      const rightShin = new THREE.Mesh(assets.legGeo, bottomMat);
-      rightShin.position.set(0.09, 0.24, 0.3);
-      rightShin.scale.set(0.9, 0.68, 0.9);
-      person.add(rightShin);
+      const shoe = new THREE.Mesh(assets.shoeGeo, assets.shoeMat);
+      shoe.position.set(sx, 0.06, 0.33);
+      shoe.castShadow = true;
+      root.add(shoe);
     }
-
-    const torso = new THREE.Mesh(assets.torsoGeo, shirtMat);
-    torso.position.set(0, 0.78, 0);
-    if (status === "mengerjakan") {
-      torso.rotation.x = 0.08;
-    }
-    torso.castShadow = true;
-    person.add(torso);
-
-    const leftArm = new THREE.Mesh(assets.armGeo, shirtMat);
-    const rightArm = new THREE.Mesh(assets.armGeo, shirtMat);
-    if (status === "terkunci") {
-      leftArm.position.set(-0.26, 0.95, 0.12);
-      leftArm.rotation.set(-2.2, 0, -0.25);
-      rightArm.position.set(0.26, 0.95, 0.12);
-      rightArm.rotation.set(-2.2, 0, 0.25);
-    } else if (status === "selesai") {
-      leftArm.position.set(-0.25, 0.72, 0.04);
-      leftArm.rotation.x = -0.35;
-      rightArm.position.set(0.25, 0.72, 0.04);
-      rightArm.rotation.x = -0.35;
-    } else {
-      leftArm.position.set(-0.23, 0.78, 0.22);
-      leftArm.rotation.x = -1.15;
-      rightArm.position.set(0.23, 0.78, 0.22);
-      rightArm.rotation.x = -1.15;
-    }
-    person.add(leftArm);
-    person.add(rightArm);
-
-    addHeadAndCrown(1.2, 0.02, assets.studentHijabMat);
   }
 
-  return person;
+  // 2. Tubuh bagian atas berporos di pinggang agar gerak condong & napas natural
+  const upperBody = new THREE.Group();
+  upperBody.position.set(0, 0.54, -0.03);
+  root.add(upperBody);
+
+  const torso = new THREE.Mesh(assets.torsoGeo, shirtMat);
+  torso.position.set(0, 0.24, 0);
+  torso.castShadow = true;
+  upperBody.add(torso);
+
+  // Lengan kiri & kanan berporos di bahu
+  const makeArmPivot = (sideX: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(sideX, 0.41, 0.02);
+    const arm = new THREE.Mesh(assets.armGeo, shirtMat);
+    arm.position.set(0, -0.19, 0);
+    arm.castShadow = true;
+    pivot.add(arm);
+
+    const hand = new THREE.Mesh(assets.handGeo, skinMat);
+    hand.position.set(0, -0.4, 0);
+    pivot.add(hand);
+
+    upperBody.add(pivot);
+    return pivot;
+  };
+
+  const leftArmPivot = makeArmPivot(-0.23);
+  const rightArmPivot = makeArmPivot(0.23);
+
+  // 3. Kepala berporos di leher (berhijab vs rambut perempuan non-hijab vs rambut laki-laki)
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.56, 0.02);
+  upperBody.add(headGroup);
+
+  const head = new THREE.Mesh(assets.headGeo, skinMat);
+  head.position.set(0, 0.09, 0);
+  head.castShadow = true;
+  headGroup.add(head);
+
+  if (isFemale && wearsHijab) {
+    const wrap = new THREE.Mesh(assets.hijabWrapGeo, assets.studentHijabMat);
+    wrap.position.set(0, 0.105, -0.028);
+    wrap.castShadow = true;
+    headGroup.add(wrap);
+
+    const drape = new THREE.Mesh(assets.hijabDrapeGeo, assets.studentHijabMat);
+    drape.position.set(0, -0.1, -0.01);
+    drape.castShadow = true;
+    headGroup.add(drape);
+  } else if (isFemale) {
+    // Siswi tanpa hijab (Agama Kristen / non-Islam): rambut rapi sebahu tanpa kerudung
+    const crownHair = new THREE.Mesh(assets.hairCapGeo, hairMat);
+    crownHair.position.set(0, 0.13, -0.01);
+    crownHair.scale.set(1.04, 1.04, 1.06);
+    headGroup.add(crownHair);
+
+    const backHair = new THREE.Mesh(assets.femaleHairBackGeo, hairMat);
+    backHair.position.set(0, -0.01, -0.055);
+    backHair.castShadow = true;
+    headGroup.add(backHair);
+  } else {
+    const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
+    hair.position.set(0, 0.13, -0.01);
+    headGroup.add(hair);
+  }
+
+  const rig: StudentRig = {
+    root,
+    upperBody,
+    headGroup,
+    leftArmPivot,
+    rightArmPivot,
+    status,
+    phase: variantIdx * 1.37,
+  };
+  applyStudentSeatedMotion(rig, 0, true);
+  return rig;
+}
+
+/**
+ * Menerapkan postur duduk & gerakan mikro natural siswa sesuai status ujian.
+ */
+function applyStudentSeatedMotion(
+  rig: StudentRig,
+  elapsedSec: number,
+  staticOnly: boolean
+): void {
+  const t = staticOnly ? 0 : elapsedSec;
+  const p = rig.phase;
+  const breath = staticOnly ? 0 : Math.sin(t * 1.85 + p) * 0.007;
+  rig.upperBody.position.y = 0.54 + breath;
+
+  if (rig.status === "terkunci") {
+    rig.upperBody.rotation.x = 0.04;
+    rig.leftArmPivot.rotation.set(-0.92, 0, 0.06);
+    const wave = staticOnly ? 0 : Math.sin(t * 2.2 + p) * 0.05;
+    rig.rightArmPivot.rotation.set(-2.45 + wave, 0, -0.18);
+    rig.headGroup.rotation.set(
+      -0.04,
+      staticOnly ? 0 : Math.sin(t * 0.9 + p) * 0.18,
+      0
+    );
+    return;
+  }
+
+  if (rig.status === "selesai") {
+    rig.upperBody.rotation.x = -0.06;
+    rig.leftArmPivot.rotation.set(-0.56, 0, 0.08);
+    rig.rightArmPivot.rotation.set(-0.56, 0, -0.08);
+    rig.headGroup.rotation.set(
+      0.02,
+      staticOnly ? 0 : Math.sin(t * 0.45 + p) * 0.22,
+      0
+    );
+    return;
+  }
+
+  if (rig.status === "idle") {
+    rig.upperBody.rotation.x = 0.03;
+    rig.leftArmPivot.rotation.set(-0.76, 0, 0.06);
+    rig.rightArmPivot.rotation.set(-0.76, 0, -0.06);
+    rig.headGroup.rotation.set(
+      0.06,
+      staticOnly ? 0.12 : Math.sin(t * 0.38 + p) * 0.3,
+      staticOnly ? 0 : Math.sin(t * 0.3 + p) * 0.04
+    );
+    return;
+  }
+
+  if (rig.status === "belum") {
+    rig.upperBody.rotation.x = 0.02;
+    rig.leftArmPivot.rotation.set(-0.82, 0, 0.12);
+    rig.rightArmPivot.rotation.set(-0.82, 0, -0.12);
+    rig.headGroup.rotation.set(
+      -0.02,
+      staticOnly ? 0 : Math.sin(t * 0.5 + p) * 0.16,
+      0
+    );
+    return;
+  }
+
+  // Status 'mengerjakan': mengetik halus bergantian dengan jeda baca layar natural
+  rig.upperBody.rotation.x = 0.11;
+  const typingBurst = staticOnly ? 0 : Math.max(0, Math.sin(t * 0.72 + p));
+  const leftType = staticOnly ? 0 : Math.sin(t * 5.2 + p) * 0.045 * typingBurst;
+  const rightType = staticOnly ? 0 : Math.cos(t * 4.6 + p) * 0.045 * typingBurst;
+  rig.leftArmPivot.rotation.set(-1.08 + leftType, 0, 0.12);
+  rig.rightArmPivot.rotation.set(-1.08 + rightType, 0, -0.12);
+  rig.headGroup.rotation.set(
+    0.05 + (staticOnly ? 0 : Math.sin(t * 0.85 + p) * 0.055),
+    staticOnly ? 0 : Math.sin(t * 0.52 + p) * 0.09,
+    0
+  );
 }
 
 /**
@@ -1099,6 +1136,8 @@ export default function Monitoring3DScene({
   zones,
   examTitle,
   patrolTriggerSeq = 0,
+  nonHijabStudentIds,
+  isNonIslamicExam = false,
   selectedStudentId,
   labelMode,
   cameraPreset,
@@ -1113,6 +1152,7 @@ export default function Monitoring3DScene({
   const dynamicGroupRef = useRef<THREE.Group | null>(null);
   const ceilingGroupRef = useRef<THREE.Group | null>(null);
   const proctorAgentsRef = useRef<Map<string, ProctorRuntimeState>>(new Map());
+  const studentRigsRef = useRef<StudentRig[]>([]);
   const reducedMotionRef = useRef(false);
 
   // Sinkronisasi langsung ketika tema CBT (data-theme) berubah di documentElement
@@ -1463,6 +1503,12 @@ export default function Monitoring3DScene({
         }
       });
 
+      // Perbarui gerakan mikro natural siswa duduk sesuai status ujian
+      const elapsedSec = perfNow * 0.001;
+      for (const sRig of studentRigsRef.current) {
+        applyStudentSeatedMotion(sRig, elapsedSec, reducedMotionRef.current);
+      }
+
       // Sembunyikan plafon otomatis ketika kamera naik tinggi (misal mode Denah)
       if (ceilingGroupRef.current) {
         ceilingGroupRef.current.visible =
@@ -1517,6 +1563,7 @@ export default function Monitoring3DScene({
     hitMeshesRef.current = [];
     seatPositionsRef.current = new Map();
     ceilingGroupRef.current = null;
+    studentRigsRef.current = [];
 
     const palette = readActiveCbtPalette();
     const asnUniform = getAsnProctorUniform(new Date());
@@ -1829,13 +1876,18 @@ export default function Monitoring3DScene({
         0,
         Math.PI * 0.58
       ),
+      femaleHairBackGeo: new THREE.CylinderGeometry(0.162, 0.185, 0.28, 14),
       hijabWrapGeo: new THREE.SphereGeometry(0.178, 16, 14),
       hijabDrapeGeo: new THREE.ConeGeometry(0.22, 0.34, 14),
       torsoGeo: new THREE.BoxGeometry(0.38, 0.48, 0.22),
-      armGeo: new THREE.CylinderGeometry(0.055, 0.05, 0.42, 10),
+      hipGeo: new THREE.BoxGeometry(0.34, 0.12, 0.26),
+      armGeo: new THREE.CylinderGeometry(0.052, 0.048, 0.4, 10),
+      handGeo: new THREE.SphereGeometry(0.045, 8, 8),
       legGeo: new THREE.CylinderGeometry(0.068, 0.058, 0.7, 10),
+      shoeGeo: new THREE.BoxGeometry(0.09, 0.06, 0.18),
       standingSkirtGeo: new THREE.CylinderGeometry(0.16, 0.24, 0.7, 12),
-      sittingSkirtGeo: new THREE.BoxGeometry(0.34, 0.16, 0.38),
+      sittingSkirtGeo: new THREE.BoxGeometry(0.36, 0.13, 0.36),
+      sittingSkirtFrontGeo: new THREE.BoxGeometry(0.34, 0.38, 0.12),
       clipboardGeo: new THREE.BoxGeometry(0.28, 0.03, 0.36),
       studentShirtMat: new THREE.MeshStandardMaterial({
         map: smkShirtTex,
@@ -1853,6 +1905,10 @@ export default function Monitoring3DScene({
       studentHijabMat: new THREE.MeshStandardMaterial({
         color: 0xf8fafc,
         roughness: 0.65,
+      }),
+      shoeMat: new THREE.MeshStandardMaterial({
+        color: 0x1c1917,
+        roughness: 0.6,
       }),
       proctorUniformMat: new THREE.MeshStandardMaterial({
         map: asnUniformTex,
@@ -2228,21 +2284,24 @@ export default function Monitoring3DScene({
         deskGroup.add(cLeg);
       }
 
-      // Karakter Siswa SMK 3D (Putih Abu-Abu, Laki-laki vs Perempuan Berhijab)
-      const studentAvatar = createPersonMesh({
-        assets: personAssets,
-        role: "student",
+      // Karakter Siswa SMK 3D duduk rapi di kursi (Putih Abu-Abu, L/P berhijab, non-hijab untuk siswi Agama Kristen)
+      const wearsHijab = shouldStudentWearHijab({
         gender: studentGender,
+        studentId: seat.student.id,
+        nonHijabStudentIds,
+        isNonIslamicExam,
+      });
+      const studentRig = createSeatedStudentRig({
+        assets: personAssets,
+        gender: studentGender,
+        wearsHijab,
         status: seat.status,
         variantIdx: idx,
       });
-      studentAvatar.rotation.y = Math.PI;
-      if (seat.status === "belum") {
-        studentAvatar.position.set(0.36, 0.04, 0.86);
-      } else {
-        studentAvatar.position.set(0, 0.04, 0.54);
-      }
-      deskGroup.add(studentAvatar);
+      studentRig.root.rotation.y = Math.PI;
+      studentRig.root.position.set(0, 0, 0.6);
+      deskGroup.add(studentRig.root);
+      studentRigsRef.current.push(studentRig);
 
       // Batang progres vertikal di kanan meja
       const barBg = new THREE.Mesh(
@@ -2349,13 +2408,18 @@ export default function Monitoring3DScene({
         ringGeo,
         personAssets.headGeo,
         personAssets.hairCapGeo,
+        personAssets.femaleHairBackGeo,
         personAssets.hijabWrapGeo,
         personAssets.hijabDrapeGeo,
         personAssets.torsoGeo,
+        personAssets.hipGeo,
         personAssets.armGeo,
+        personAssets.handGeo,
         personAssets.legGeo,
+        personAssets.shoeGeo,
         personAssets.standingSkirtGeo,
         personAssets.sittingSkirtGeo,
+        personAssets.sittingSkirtFrontGeo,
         personAssets.clipboardGeo,
       ].forEach((g) => g.dispose());
 
@@ -2385,6 +2449,7 @@ export default function Monitoring3DScene({
         personAssets.studentIdleShirtMat,
         personAssets.studentGreyPantsMat,
         personAssets.studentHijabMat,
+        personAssets.shoeMat,
         personAssets.proctorUniformMat,
         personAssets.proctorPantsMat,
         personAssets.proctorHijabMat,
@@ -2393,7 +2458,16 @@ export default function Monitoring3DScene({
         ...personAssets.hairMats,
       ].forEach((m) => m.dispose());
     };
-  }, [seats, zones, examTitle, selectedStudentId, labelMode, themeRevision]);
+  }, [
+    seats,
+    zones,
+    examTitle,
+    nonHijabStudentIds,
+    isNonIslamicExam,
+    selectedStudentId,
+    labelMode,
+    themeRevision,
+  ]);
 
   // Animasi perpindahan kamera untuk preset sudut pandang
   useEffect(() => {

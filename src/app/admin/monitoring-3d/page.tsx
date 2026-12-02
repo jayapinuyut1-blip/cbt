@@ -10,6 +10,7 @@ import {
   evaluateScheduleAlert,
   formatShortDuration,
   getAsnProctorUniform,
+  isNonIslamicReligionExam,
   SEAT_STATUS_META,
   type MonitoringAttemptLite,
   type MonitoringLogLite,
@@ -31,6 +32,7 @@ import {
   Copy,
   Eye,
   Footprints,
+  KeyRound,
   Layers,
   Maximize2,
   Minimize2,
@@ -39,6 +41,7 @@ import {
   Table2,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 
 const Monitoring3DScene = dynamic(
@@ -102,6 +105,10 @@ export default function AdminMonitoring3DPage() {
 
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [is3DFullscreen, setIs3DFullscreen] = useState(false);
+  const [showTokenModal, setShowTokenModal] = useState(false);
+  const [nonHijabStudentIds, setNonHijabStudentIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [patrolTriggerSeq, setPatrolTriggerSeq] = useState(0);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [bannerToast, setBannerToast] = useState<string>("");
@@ -180,11 +187,25 @@ export default function AdminMonitoring3DPage() {
           target.isContentEditable);
 
       if (e.key === "Escape") {
-        if (selectedStudentId) {
+        if (showTokenModal) {
+          setShowTokenModal(false);
+        } else if (selectedStudentId) {
           setSelectedStudentId(null);
         } else if (is3DFullscreen) {
           exit3DFullscreen();
         }
+        return;
+      }
+
+      if (
+        !isTyping &&
+        (e.key === "t" || e.key === "T") &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        setShowTokenModal((v) => !v);
         return;
       }
 
@@ -195,7 +216,13 @@ export default function AdminMonitoring3DPage() {
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedStudentId, is3DFullscreen, exit3DFullscreen, toggle3DFullscreen]);
+  }, [
+    showTokenModal,
+    selectedStudentId,
+    is3DFullscreen,
+    exit3DFullscreen,
+    toggle3DFullscreen,
+  ]);
 
   // Muat daftar ujian, kelas, dan jadwal ujian
   useEffect(() => {
@@ -215,6 +242,25 @@ export default function AdminMonitoring3DPage() {
       setExams(exList);
       setClasses((cl || []) as SchoolClass[]);
       setSchedules(schList);
+
+      // Deteksi otomatis siswa yang pernah mengikuti ujian Agama Kristen / non-Islam
+      // agar avatar perempuan mereka tampil tanpa hijab di seluruh sesi ujian
+      const nonIslamicExamIds = exList
+        .filter((item) => isNonIslamicReligionExam(item.judul, item.subjects?.nama))
+        .map((item) => item.id);
+      if (nonIslamicExamIds.length > 0) {
+        supabase
+          .from("attempts")
+          .select("student_id")
+          .in("exam_id", nonIslamicExamIds)
+          .then(({ data: nonHijabRows }) => {
+            const nextSet = new Set<string>();
+            for (const row of nonHijabRows || []) {
+              if (row.student_id) nextSet.add(String(row.student_id));
+            }
+            setNonHijabStudentIds(nextSet);
+          });
+      }
 
       const now = Date.now();
       const liveSch = schList.find(
@@ -421,6 +467,14 @@ export default function AdminMonitoring3DPage() {
       });
     return evaluateScheduleAlert({ schedules: relevant, nowMs });
   }, [schedules, selectedKelasId, examById, nowMs]);
+
+  const activeDisplayToken = selectedExam?.token || scheduleAlert?.token || "";
+  const activeTokenTitle =
+    selectedExam?.judul || scheduleAlert?.examTitle || "Ujian Aktif";
+  const isSelectedExamNonIslamic = isNonIslamicReligionExam(
+    selectedExam?.judul,
+    selectedExam?.subjects?.nama
+  );
 
   // Pemicu Suara Pengawas untuk Jadwal (T-1 menit, Ujian Mulai, 5 menit menjelang tutup)
   useEffect(() => {
@@ -702,6 +756,23 @@ export default function AdminMonitoring3DPage() {
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
+              onClick={() => setShowTokenModal(true)}
+              disabled={!activeDisplayToken}
+              aria-label="Tampilkan token ujian ukuran besar (tekan T)"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer disabled:opacity-45 transition hover:opacity-90"
+              style={{
+                backgroundColor: "var(--cbt-accent-soft)",
+                color: "var(--cbt-accent)",
+                borderColor: "var(--cbt-nav-active-ring)",
+              }}
+              title="Tampilkan token ujian dengan ukuran besar untuk proyektor (pintasan: T)"
+            >
+              <KeyRound className="w-4 h-4" aria-hidden="true" />
+              <span>Token</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleToggleSound}
               aria-pressed={soundEnabled}
               aria-label={
@@ -946,6 +1017,8 @@ export default function AdminMonitoring3DPage() {
           zones={sceneData.zones}
           examTitle={selectedExam?.judul}
           patrolTriggerSeq={patrolTriggerSeq}
+          nonHijabStudentIds={nonHijabStudentIds}
+          isNonIslamicExam={isSelectedExamNonIslamic}
           selectedStudentId={selectedStudentId}
           labelMode={labelMode}
           cameraPreset={cameraPreset}
@@ -1047,6 +1120,23 @@ export default function AdminMonitoring3DPage() {
                 <Footprints className="w-4 h-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Patroli</span>
               </button>
+
+              {activeDisplayToken && (
+                <button
+                  type="button"
+                  onClick={() => setShowTokenModal(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl border shadow-xs text-xs font-bold cursor-pointer"
+                  style={{
+                    backgroundColor: "var(--cbt-accent-soft)",
+                    color: "var(--cbt-accent)",
+                    borderColor: "var(--cbt-nav-active-ring)",
+                  }}
+                  title="Tampilkan token ujian ukuran besar (T)"
+                >
+                  <KeyRound className="w-4 h-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Token</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1161,6 +1251,92 @@ export default function AdminMonitoring3DPage() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {/* Modal Token Ukuran Besar (tampil baik di mode normal maupun Full Screen 3D) */}
+        {showTokenModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Token Ujian Ukuran Besar"
+            onClick={() => setShowTokenModal(false)}
+            className="absolute inset-0 z-30 bg-slate-950/65 flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="cbt-surface border rounded-3xl shadow-2xl max-w-2xl w-full p-6 sm:p-8 text-center space-y-5 relative"
+            >
+              <button
+                type="button"
+                onClick={() => setShowTokenModal(false)}
+                aria-label="Tutup tampilan token"
+                className="absolute top-4 right-4 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cbt-surface-subtle border cursor-pointer hover:opacity-90"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+
+              <div className="space-y-1 pr-8 pl-8">
+                <p
+                  className="text-xs sm:text-sm font-bold uppercase tracking-wider"
+                  style={{ color: "var(--cbt-muted)" }}
+                >
+                  Token Ujian CBT SMKN 3 Kotamobagu
+                </p>
+                <h2 className="text-lg sm:text-2xl font-bold break-words">
+                  {activeTokenTitle}
+                </h2>
+                {selectedExam?.subjects?.nama && (
+                  <p className="text-xs sm:text-sm" style={{ color: "var(--cbt-muted)" }}>
+                    Mata Pelajaran: {selectedExam.subjects.nama}
+                  </p>
+                )}
+              </div>
+
+              <div className="cbt-surface-subtle border rounded-2xl px-4 py-6 sm:py-8">
+                {activeDisplayToken ? (
+                  <div
+                    className="font-mono font-black tracking-[0.22em] text-5xl sm:text-7xl md:text-8xl select-all break-all"
+                    style={{ color: "var(--cbt-accent)" }}
+                  >
+                    {activeDisplayToken}
+                  </div>
+                ) : (
+                  <p className="text-sm font-medium" style={{ color: "var(--cbt-muted)" }}>
+                    Belum ada token aktif pada ujian yang dipilih.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {activeDisplayToken && (
+                  <button
+                    type="button"
+                    onClick={() => copyScheduleToken(activeDisplayToken)}
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl cbt-btn-primary text-sm font-bold cursor-pointer"
+                  >
+                    {tokenCopied ? (
+                      <>
+                        <Check className="w-4 h-4" aria-hidden="true" />
+                        <span>Token Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" aria-hidden="true" />
+                        <span>Salin Token</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowTokenModal(false)}
+                  className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl cbt-surface-subtle border text-sm font-semibold cursor-pointer hover:opacity-90"
+                >
+                  Tutup (Esc)
+                </button>
+              </div>
             </div>
           </div>
         )}

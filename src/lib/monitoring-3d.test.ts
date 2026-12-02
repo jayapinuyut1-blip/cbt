@@ -11,8 +11,10 @@ import {
   getProctorHomePosition,
   IDLE_THRESHOLD_MS,
   inferStudentGender,
+  isNonIslamicReligionExam,
   pickZoneProctorAlertTarget,
   PROCTOR_PATROL_INTERVAL_MS,
+  shouldStudentWearHijab,
   type MonitoringAttemptLite,
 } from "./monitoring-3d";
 import type { Profile } from "@/types/cbt";
@@ -203,10 +205,66 @@ describe("evaluateScheduleAlert", () => {
   it("membedakan jenis kelamin siswa dari gender eksplisit maupun nama Indonesia", () => {
     expect(inferStudentGender("Najwa Ramadhani")).toBe("P");
     expect(inferStudentGender("Siti Aisyah Putri")).toBe("P");
+    expect(inferStudentGender("Bella mamuaya")).toBe("P");
+    expect(inferStudentGender("Ardila mokodongan")).toBe("P");
+    expect(inferStudentGender("Berlian Kalisa Pasambuna")).toBe("P");
+    expect(inferStudentGender("Navzia Kohongia")).toBe("P");
+    expect(inferStudentGender("Ratu barani rachel machmud")).toBe("P");
     expect(inferStudentGender("Rifki Pratama")).toBe("L");
-    expect(inferStudentGender("Muhammad Rizky")).toBe("L");
+    expect(inferStudentGender("CARLOS CHRISTIAN SUGIANTO")).toBe("L");
+    expect(inferStudentGender("Haris Mokodompit")).toBe("L");
+    expect(inferStudentGender("viecel yohanes tandayu")).toBe("L");
     expect(inferStudentGender("Siswa A", "P")).toBe("P");
     expect(inferStudentGender("Siswa B", "L")).toBe("L");
+  });
+
+  it("menonaktifkan hijab untuk siswi yang terdaftar mengikuti ujian Agama Kristen", () => {
+    expect(
+      isNonIslamicReligionExam("PAK - UAS 2026", "Pendidikan Agama Kristen")
+    ).toBe(true);
+    expect(
+      isNonIslamicReligionExam(
+        "PAS Agama Islam Semua Jurusan",
+        "Pendidikan Agama Islam"
+      )
+    ).toBe(false);
+    expect(isNonIslamicReligionExam("PAS Matematika", "Matematika")).toBe(false);
+
+    const pakStudents = new Set(["bella-id", "ardila-id"]);
+    expect(
+      shouldStudentWearHijab({
+        gender: "P",
+        studentId: "bella-id",
+        nonHijabStudentIds: pakStudents,
+      })
+    ).toBe(false);
+    expect(
+      shouldStudentWearHijab({
+        gender: "P",
+        studentId: "ardila-id",
+        nonHijabStudentIds: pakStudents,
+      })
+    ).toBe(false);
+    expect(
+      shouldStudentWearHijab({
+        gender: "P",
+        studentId: "najwa-id",
+        nonHijabStudentIds: pakStudents,
+      })
+    ).toBe(true);
+    expect(
+      shouldStudentWearHijab({
+        gender: "P",
+        studentId: "najwa-id",
+        isNonIslamicExam: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldStudentWearHijab({
+        gender: "L",
+        studentId: "carlos-id",
+      })
+    ).toBe(false);
   });
 
   it("memprioritaskan siswa terkunci dan pelanggaran terbaru untuk langsung dihampiri pengawas", () => {

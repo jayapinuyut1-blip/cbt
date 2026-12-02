@@ -532,30 +532,32 @@ export function getAsnProctorUniform(date: Date = new Date()): AsnUniformSpec {
 }
 
 const FEMALE_NAME_TOKENS = new Set([
-  "aisya", "aisyah", "alfiyah", "amanda", "amel", "amelia", "angela", "angel",
-  "anggraini", "anggun", "anisa", "annisa", "astuti", "aulia", "ayu", "azizah",
-  "bunga", "chelsea", "chelsi", "christin", "christina", "cinta", "citra", "clara",
-  "delia", "desi", "desy", "devi", "dewi", "dhea", "diana", "dina", "dinda",
-  "eka", "elisa", "elsa", "endang", "ester", "esther", "evelyn", "fadhilah",
-  "fadilah", "fanny", "farah", "farida", "fatimah", "fatma", "febi", "febriani",
-  "fiona", "fitri", "fitria", "ghina", "gita", "gladys", "gloria", "grace",
-  "hafizah", "halimah", "hana", "handayani", "hartati", "hasanah", "hasna", "helen",
-  "hijrah", "humaira", "inayah", "indah", "intan", "irene", "izzah", "jannah",
-  "jennifer", "jessica", "julia", "kamila", "karina", "kartika", "kayla", "keisha",
-  "keysha", "khadijah", "khairunnisa", "khansa", "kirana", "kurniawati", "laila",
-  "latifah", "laura", "lestari", "lia", "lidya", "linda", "marcelina", "maria",
-  "martha", "marwah", "maryam", "maulida", "maya", "mega", "melati", "melisa",
-  "michelle", "mira", "monica", "mufidah", "mulyani", "mutia", "mutiara", "nabila",
+  "aisya", "aisyah", "alfiyah", "amanda", "amel", "amelia", "andini", "angela",
+  "angel", "anggraini", "anggun", "anisa", "annisa", "ardila", "astuti", "aulia",
+  "ayu", "azizah", "bella", "berlian", "bunga", "chelsea", "chelsi", "christin",
+  "christina", "cinta", "citra", "clara", "delia", "desi", "desy", "devi", "dewi",
+  "dhea", "diana", "dina", "dinda", "eka", "elisa", "elsa", "endang", "ester",
+  "esther", "evelyn", "fadhilah", "fadilah", "fanny", "farah", "farida", "fatimah",
+  "fatma", "febi", "febriani", "fiona", "fitri", "fitria", "ghina", "gita",
+  "gladys", "gloria", "grace", "hafizah", "halimah", "hana", "handayani",
+  "hartati", "hasanah", "hasna", "helen", "hijrah", "humaira", "inayah", "indah",
+  "intan", "irene", "izzah", "jannah", "jennifer", "jessica", "julia", "kalisa",
+  "kamila", "karina", "kartika", "kayla", "keisha", "keysha", "khadijah",
+  "khairunnisa", "khansa", "kirana", "kurniawati", "laila", "latifah", "laura",
+  "lestari", "lia", "lidya", "linda", "marcelina", "maria", "martha", "marwah",
+  "maryam", "maulida", "maya", "mega", "melati", "melisa", "michelle", "mira",
+  "monica", "mufidah", "mulyani", "mutia", "mutiara", "muzdalifa", "nabila",
   "nabilah", "nadia", "nadine", "nadya", "nafisa", "naila", "najwa", "naomi",
-  "nasywa", "natalia", "natasha", "nayla", "nia", "ningrum", "ningsih", "nisa",
-  "novi", "novita", "nur", "nurul", "olivia", "patricia", "pratiwi", "priscilla",
-  "purwanti", "puspa", "putri", "qonita", "rachel", "rahma", "rahmatia", "rahmawati",
-  "raisa", "raisha", "ramadhani", "rani", "ratna", "raudhatul", "rebecca", "regina",
-  "reina", "rina", "rini", "riska", "rizka", "rohayati", "rosita", "sabrina",
-  "safira", "safitri", "sakinah", "salma", "salsa", "salsabila", "santi", "sarah",
-  "sari", "sartika", "selvi", "septiani", "setiawati", "shafira", "shakira", "sharon",
-  "sherly", "shinta", "silvia", "sinta", "siti", "sofia", "sri", "stephanie",
-  "suci", "sulastri", "sumarni", "susanti", "syahira", "syakira", "syifa", "tania",
+  "nasywa", "natalia", "natasha", "navzia", "nayla", "nia", "ningrum", "ningsih",
+  "nisa", "novi", "novita", "nur", "nurul", "olivia", "patricia", "pratiwi",
+  "priscilla", "purwanti", "puspa", "putri", "qonita", "rachel", "rahma",
+  "rahmatia", "rahmawati", "raisa", "raisha", "ramadhani", "rani", "ratna",
+  "ratu", "raudhatul", "rebecca", "regina", "reina", "rina", "rini", "riska",
+  "rizka", "rohayati", "rosita", "sabrina", "safira", "safitri", "sakinah",
+  "salma", "salsa", "salsabila", "santi", "sarah", "sari", "sartika", "selvi",
+  "sepriyani", "septiani", "setiawati", "shafira", "shakira", "sharon", "sherly",
+  "shinta", "silvia", "sinta", "siti", "sofia", "sri", "stephanie", "suci",
+  "sulastri", "sumarni", "susanti", "syahira", "syakira", "syifa", "tania",
   "tasya", "tessa", "tiara", "tsabita", "utami", "vanessa", "velin", "veronica",
   "victoria", "vina", "viona", "wahyuni", "wardah", "wati", "widya", "widyawati",
   "windi", "wulan", "yanti", "yasmin", "yohana", "yulia", "yuliani", "yuni",
@@ -566,21 +568,21 @@ const MALE_NAME_TOKENS = new Set([
   "abdul", "adit", "aditya", "agung", "agus", "ahmad", "akbar", "aldi", "alif",
   "alvaro", "alvin", "andi", "andre", "andreas", "andrew", "angga", "arif", "arsya",
   "arya", "athar", "azzam", "bagas", "bagus", "bambang", "bayu", "bima", "budi",
-  "cahyo", "chandra", "christian", "christopher", "daffa", "dani", "daniel", "danish",
-  "david", "dedi", "deni", "dimas", "doni", "dzaky", "eko", "elvano", "faiz",
-  "fajar", "farel", "farhan", "farrel", "fauzan", "fauzi", "febrian", "ferdi",
-  "fery", "fikri", "gabriel", "galih", "gibran", "gilang", "hafiz", "haikal",
-  "hanif", "hendra", "hendri", "heri", "herman", "ibnu", "ilham", "imam", "indra",
-  "iqbal", "irfan", "irwan", "ismail", "ivan", "jeremy", "joko", "jonathan",
-  "joshua", "kenzie", "kenzo", "kevin", "kurniawan", "lukman", "matthew", "maulana",
-  "michael", "moh", "mohammad", "muh", "muhammad", "naufal", "nugroho", "panji",
-  "pratama", "putra", "raditya", "rafa", "rafael", "rafi", "rahmat", "raihan",
-  "rama", "ramadhan", "randi", "rasya", "rasyid", "rayhan", "rendi", "reyhan",
-  "reza", "richard", "ridho", "ridwan", "rifki", "rifqi", "riki", "rio", "riski",
-  "rizal", "rizki", "rizky", "ryan", "samuel", "satria", "setiawan", "slamet",
-  "steven", "surya", "syahrul", "taufik", "tegar", "teguh", "timothy", "wahyu",
-  "wawan", "wibowo", "william", "yoga", "yogi", "yohanes", "yuda", "yudha", "yusuf",
-  "zaki", "zaky", "zidan", "zidane",
+  "cahyo", "carlos", "chandra", "christian", "christopher", "daffa", "dani",
+  "daniel", "danish", "david", "dedi", "deni", "dimas", "dirga", "doni", "dzaky",
+  "eko", "elvano", "faiz", "fajar", "farel", "farhan", "farrel", "fauzan", "fauzi",
+  "febrian", "ferdi", "fery", "fikri", "gabriel", "galih", "gibran", "gilang",
+  "hafiz", "haikal", "hanif", "haris", "hendra", "hendri", "heri", "herman",
+  "ibnu", "ilham", "imam", "indra", "iqbal", "irfan", "irwan", "ismail", "ivan",
+  "jeremy", "joko", "jonathan", "joshua", "kenzie", "kenzo", "kevin", "kurniawan",
+  "lukman", "matthew", "maulana", "michael", "moh", "mohammad", "muh", "muhammad",
+  "naufal", "nugroho", "panji", "pratama", "putra", "raditya", "rafa", "rafael",
+  "rafi", "rahmat", "raihan", "rama", "ramadhan", "randi", "rasya", "rasyid",
+  "rayhan", "rendi", "reyhan", "reza", "richard", "ridho", "ridwan", "rifki",
+  "rifqi", "riki", "rio", "riski", "rizal", "rizki", "rizky", "ryan", "samuel",
+  "satria", "setiawan", "slamet", "steven", "surya", "syahrul", "taufik", "tegar",
+  "teguh", "timothy", "viecel", "wahyu", "wawan", "wibowo", "william", "yoga",
+  "yogi", "yohanes", "yuda", "yudha", "yusuf", "zaki", "zaky", "zidan", "zidane",
 ]);
 
 /**
@@ -621,6 +623,37 @@ export function inferStudentGender(
   }
 
   return "L";
+}
+
+/**
+ * Mendeteksi apakah suatu ujian/mapel adalah mata pelajaran agama non-Islam
+ * (misalnya Pendidikan Agama Kristen / PAK, Katolik, Hindu, Buddha, Konghucu).
+ */
+export function isNonIslamicReligionExam(
+  examTitle?: string | null,
+  subjectName?: string | null
+): boolean {
+  const combined = `${examTitle || ""} ${subjectName || ""}`;
+  if (/\bislam\b/i.test(combined)) return false;
+  return /\b(kristen|katolik|hindu|buddha|budha|konghucu|pak)\b/i.test(combined);
+}
+
+/**
+ * Menentukan apakah siswa mengenakan hijab pada avatar 3D:
+ * - Laki-laki tidak berhijab
+ * - Siswa perempuan yang mengikuti ujian Agama Kristen/non-Islam tidak mengenakan hijab
+ *   baik pada ujian agama tersebut maupun saat mengikuti ujian mapel lain.
+ */
+export function shouldStudentWearHijab(params: {
+  gender: PersonGender;
+  studentId: string;
+  nonHijabStudentIds?: ReadonlySet<string>;
+  isNonIslamicExam?: boolean;
+}): boolean {
+  if (params.gender !== "P") return false;
+  if (params.isNonIslamicExam) return false;
+  if (params.nonHijabStudentIds?.has(params.studentId)) return false;
+  return true;
 }
 
 export const PROCTOR_PATROL_INTERVAL_MS = 5 * 60 * 1000;
