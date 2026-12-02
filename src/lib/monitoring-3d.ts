@@ -622,3 +622,207 @@ export function inferStudentGender(
 
   return "L";
 }
+
+export const PROCTOR_PATROL_INTERVAL_MS = 5 * 60 * 1000;
+export const PROCTOR_RECENT_VIOLATION_WINDOW_MS = 2 * 60 * 1000;
+
+export interface ProctorWaypoint {
+  x: number;
+  z: number;
+  pauseSec?: number;
+}
+
+export interface ProctorAlertTarget {
+  studentId: string;
+  studentName: string;
+  seatX: number;
+  seatZ: number;
+  inspectX: number;
+  inspectZ: number;
+  priority: "terkunci" | "pelanggaran" | "idle";
+}
+
+const VIOLATION_LOG_TYPES = new Set<MonitoringLogLite["jenis"]>([
+  "pindah_tab",
+  "keluar_layar_penuh",
+  "split_screen",
+  "copy_paste",
+]);
+
+function getLatestViolationMs(logs: MonitoringLogLite[]): number {
+  let latestViolation = 0;
+  let latestUnlock = 0;
+  for (const log of logs) {
+    const t = new Date(log.waktu).getTime();
+    if (!Number.isFinite(t)) continue;
+    if (VIOLATION_LOG_TYPES.has(log.jenis) && t > latestViolation) {
+      latestViolation = t;
+    } else if (log.jenis === "buka_kunci" && t > latestUnlock) {
+      latestUnlock = t;
+    }
+  }
+  return latestViolation > latestUnlock ? latestViolation : 0;
+}
+
+/**
+ * Memilih siswa prioritas tertinggi yang harus langsung didatangi pengawas di suatu kelas
+ * tanpa menunggu siklus patroli 5 menit:
+ * 1) Siswa TERKUNCI
+ * 2) Siswa aktif yang baru terindikasi pelanggaran (dalam 2 menit terakhir)
+ * 3) Siswa Idle > 3 menit
+ */
+export function pickZoneProctorAlertTarget(
+  zone: MonitoringClassZone,
+  seats: MonitoringSeatNode[],
+  nowMs: number = Date.now()
+): ProctorAlertTarget | null {
+  const zoneSeats = seats.filter((s) => s.kelasName === zone.kelasName);
+  if (zoneSeats.length === 0) return null;
+
+  const toTarget = (
+    seat: MonitoringSeatNode,
+    priority: ProctorAlertTarget["priority"]
+  ): ProctorAlertTarget => {
+    const rightSpace = zone.bounds.maxX - seat.position.x;
+    const sideOffset = rightSpace >= 0.4 ? 0.96 : -0.96;
+    const inspectX = Math.max(
+      zone.bounds.minX - 0.35,
+      Math.min(zone.bounds.maxX + 0.35, seat.position.x + sideOffset)
+    );
+    const inspectZ = Math.min(zone.bounds.maxZ + 0.72, seat.position.z + 0.52);
+    const shortName = seat.student.nama.trim().split(/\s+/).slice(0, 2).join(" ");
+    return {
+      studentId: seat.student.id,
+      studentName: shortName,
+      seatX: seat.position.x,
+      seatZ: seat.position.z,
+      inspectX,
+      inspectZ,
+      priority,
+    };
+  };
+
+  // Prioritas 1: TERKUNCI
+  const locked = zoneSeats
+    .filter((s) => s.status === "terkunci")
+    .sort((a, b) => {
+      if (b.violationCount !== a.violationCount) {
+        return b.violationCount - a.violationCount;
+      }
+      return getLatestViolationMs(b.logs) - getLatestViolationMs(a.logs);
+    });
+  if (locked.length > 0) {
+    return toTarget(locked[0], "terkunci");
+  }
+
+  // Prioritas 2: Pelanggaran terbaru saat ujian masih berjalan
+  const recentViolators = zoneSeats
+    .filter((s) => s.status === "mengerjakan" || s.status === "idle")
+    .map((s) => ({ seat: s, latestMs: getLatestViolationMs(s.logs) }))
+    .filter(
+      (item) =>
+        item.latestMs > 0 &&
+        nowMs - item.latestMs <= PROCTOR_RECENT_VIOLATION_WINDOW_MS
+    )
+    .sort((a, b) => b.latestMs - a.latestMs);
+  if (recentViolators.length > 0) {
+    return toTarget(recentViolators[0].seat, "pelanggaran");
+  }
+
+  // Prioritas 3: Idle > 3 menit
+  const idles = zoneSeats
+    .filter((s) => s.status === "idle")
+    .sort((a, b) => {
+      const ta = a.attempt?.last_active_at
+        ? new Date(a.attempt.last_active_at).getTime()
+        : 0;
+      const tb = b.attempt?.last_active_at
+        ? new Date(b.attempt.last_active_at).getTime()
+        : 0;
+      return ta - tb;
+    });
+  if (idles.length > 0) {
+    return toTarget(idles[0], "idle");
+  }
+
+  return null;
+}
+
+/**
+ * Titik posisi duduk (home) pengawas di belakang meja pengawas ruang kelas.
+ */
+export function getProctorHomePosition(zone: MonitoringClassZone): ProctorWaypoint {
+  return {
+    x: zone.center.x,
+    z: zone.bounds.minZ - 0.38,
+  };
+}
+
+/**
+ * Menyusun jalur patroli keliling lorong aman di dalam ruang kelas agar pengawas
+ * tidak menembus meja maupun kursi siswa.
+ */
+export function buildZonePatrolWaypoints(
+  zone: MonitoringClassZone
+): ProctorWaypoint[] {
+  const home = getProctorHomePosition(zone);
+  const rightAisleX = zone.bounds.maxX + 0.42;
+  const leftAisleX = zone.bounds.minX - 0.42;
+  const frontAisleZ = zone.bounds.minZ + 0.85;
+  const backAisleZ = zone.bounds.maxZ + 0.72;
+  const midZ = (frontAisleZ + backAisleZ) / 2;
+
+  return [
+    { x: Math.min(rightAisleX, home.x + 1.25), z: home.z },
+    { x: rightAisleX, z: frontAisleZ },
+    { x: rightAisleX, z: midZ, pauseSec: 1.3 },
+    { x: rightAisleX, z: backAisleZ },
+    { x: zone.center.x, z: backAisleZ, pauseSec: 1.5 },
+    { x: leftAisleX, z: backAisleZ },
+    { x: leftAisleX, z: midZ, pauseSec: 1.3 },
+    { x: leftAisleX, z: frontAisleZ },
+    { x: Math.max(leftAisleX, home.x - 1.25), z: home.z },
+    { x: home.x, z: home.z },
+  ];
+}
+
+/**
+ * Jalur cepat anti-tabrak meja dari posisi pengawas saat ini menuju titik inspeksi siswa
+ * (atau kembali ke meja pengawas) melalui lorong sisi terdekat.
+ */
+export function buildProctorSafePath(
+  zone: MonitoringClassZone,
+  from: { x: number; z: number },
+  dest: { x: number; z: number }
+): ProctorWaypoint[] {
+  const rightAisleX = zone.bounds.maxX + 0.42;
+  const leftAisleX = zone.bounds.minX - 0.42;
+  const aisleX =
+    Math.abs(dest.x - rightAisleX) <= Math.abs(dest.x - leftAisleX)
+      ? rightAisleX
+      : leftAisleX;
+
+  const home = getProctorHomePosition(zone);
+  const points: ProctorWaypoint[] = [];
+
+  // Jika pengawas masih di belakang meja depan, keluar dulu lewat samping meja pengawas
+  if (from.z <= zone.bounds.minZ + 0.35 && dest.z > zone.bounds.minZ + 0.5) {
+    const stepX = aisleX > home.x ? Math.min(aisleX, home.x + 1.25) : Math.max(aisleX, home.x - 1.25);
+    points.push({ x: stepX, z: home.z });
+  }
+
+  // Gunakan lorong samping bila berpindah baris cukup jauh secara vertikal (Z)
+  if (Math.abs(from.z - dest.z) > 1.1) {
+    points.push({ x: aisleX, z: from.z > zone.bounds.minZ + 0.4 ? from.z : zone.bounds.minZ + 0.85 });
+    points.push({ x: aisleX, z: dest.z });
+  }
+
+  // Jika tujuan pulang ke meja depan, masuk dari samping meja pengawas
+  if (dest.z <= zone.bounds.minZ + 0.2 && from.z > zone.bounds.minZ + 0.5) {
+    const entryX = aisleX > home.x ? Math.min(aisleX, home.x + 1.25) : Math.max(aisleX, home.x - 1.25);
+    points.push({ x: entryX, z: home.z });
+  }
+
+  points.push({ x: dest.x, z: dest.z });
+  return points;
+}

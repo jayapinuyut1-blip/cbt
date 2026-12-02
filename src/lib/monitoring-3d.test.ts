@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   buildLatestAttemptMap,
   buildMonitoring3DSceneData,
+  buildProctorSafePath,
+  buildZonePatrolWaypoints,
   classifyMonitoringSeatStatus,
   evaluateScheduleAlert,
   formatShortDuration,
   getAsnProctorUniform,
+  getProctorHomePosition,
   IDLE_THRESHOLD_MS,
   inferStudentGender,
+  pickZoneProctorAlertTarget,
+  PROCTOR_PATROL_INTERVAL_MS,
   type MonitoringAttemptLite,
 } from "./monitoring-3d";
 import type { Profile } from "@/types/cbt";
@@ -202,5 +207,112 @@ describe("evaluateScheduleAlert", () => {
     expect(inferStudentGender("Muhammad Rizky")).toBe("L");
     expect(inferStudentGender("Siswa A", "P")).toBe("P");
     expect(inferStudentGender("Siswa B", "L")).toBe("L");
+  });
+
+  it("memprioritaskan siswa terkunci dan pelanggaran terbaru untuk langsung dihampiri pengawas", () => {
+    const nowMs = new Date("2026-12-02T09:00:00Z").getTime();
+    const students = [
+      makeStudent("s1", "Najwa Ramadhani", 1, "X RPL"),
+      makeStudent("s2", "Rifki Pratama", 1, "X RPL"),
+      makeStudent("s3", "Siti Aisyah", 1, "X RPL"),
+    ];
+    const attempts: MonitoringAttemptLite[] = [
+      {
+        id: 1,
+        exam_id: 10,
+        student_id: "s1",
+        mulai: new Date(nowMs - 10 * 60000).toISOString(),
+        selesai: null,
+        status: "mengerjakan",
+        nilai: null,
+        nilai_sementara: null,
+        extra_minutes: 0,
+        pelanggaran_count: 1,
+        is_locked: false,
+        question_order: [1, 2, 3],
+        last_active_at: new Date(nowMs - 15000).toISOString(),
+      },
+      {
+        id: 2,
+        exam_id: 10,
+        student_id: "s2",
+        mulai: new Date(nowMs - 10 * 60000).toISOString(),
+        selesai: null,
+        status: "mengerjakan",
+        nilai: null,
+        nilai_sementara: null,
+        extra_minutes: 0,
+        pelanggaran_count: 3,
+        is_locked: true,
+        question_order: [1, 2, 3],
+        last_active_at: new Date(nowMs - 15000).toISOString(),
+      },
+      {
+        id: 3,
+        exam_id: 10,
+        student_id: "s3",
+        mulai: new Date(nowMs - 10 * 60000).toISOString(),
+        selesai: null,
+        status: "mengerjakan",
+        nilai: null,
+        nilai_sementara: null,
+        extra_minutes: 0,
+        pelanggaran_count: 0,
+        is_locked: false,
+        question_order: [1, 2, 3],
+        last_active_at: new Date(nowMs - 5 * 60000).toISOString(),
+      },
+    ];
+    const logs = [
+      {
+        id: 101,
+        attempt_id: 1,
+        jenis: "pindah_tab" as const,
+        waktu: new Date(nowMs - 30000).toISOString(),
+      },
+    ];
+
+    const scene = buildMonitoring3DSceneData({
+      students,
+      attempts,
+      answerCounts: {},
+      logs,
+      fallbackTotalQuestions: 3,
+      nowMs,
+    });
+    const zone = scene.zones[0];
+
+    // Siswa terkunci (Rifki) menjadi prioritas #1
+    const firstTarget = pickZoneProctorAlertTarget(zone, scene.seats, nowMs);
+    expect(firstTarget?.studentId).toBe("s2");
+    expect(firstTarget?.priority).toBe("terkunci");
+
+    // Jika tidak ada yang terkunci, pelanggaran terbaru (Najwa) menjadi prioritas #2
+    const withoutLocked = scene.seats.filter((s) => s.student.id !== "s2");
+    const secondTarget = pickZoneProctorAlertTarget(zone, withoutLocked, nowMs);
+    expect(secondTarget?.studentId).toBe("s1");
+    expect(secondTarget?.priority).toBe("pelanggaran");
+
+    // Jika hanya tersisa siswa idle (Siti), menjadi prioritas #3
+    const onlyIdle = scene.seats.filter((s) => s.student.id === "s3");
+    const thirdTarget = pickZoneProctorAlertTarget(zone, onlyIdle, nowMs);
+    expect(thirdTarget?.studentId).toBe("s3");
+    expect(thirdTarget?.priority).toBe("idle");
+
+    // Rute patroli 5 menit & jalur aman selalu berakhir di tujuan
+    expect(PROCTOR_PATROL_INTERVAL_MS).toBe(300000);
+    const patrol = buildZonePatrolWaypoints(zone);
+    const home = getProctorHomePosition(zone);
+    expect(patrol.length).toBeGreaterThanOrEqual(8);
+    expect(patrol[patrol.length - 1]).toEqual(home);
+
+    const safePath = buildProctorSafePath(zone, home, {
+      x: firstTarget!.inspectX,
+      z: firstTarget!.inspectZ,
+    });
+    expect(safePath[safePath.length - 1]).toEqual({
+      x: firstTarget!.inspectX,
+      z: firstTarget!.inspectZ,
+    });
   });
 });

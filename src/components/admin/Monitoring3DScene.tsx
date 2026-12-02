@@ -4,14 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
+  buildProctorSafePath,
+  buildZonePatrolWaypoints,
   getAsnProctorUniform,
+  getProctorHomePosition,
   inferStudentGender,
+  pickZoneProctorAlertTarget,
+  PROCTOR_PATROL_INTERVAL_MS,
   SEAT_STATUS_META,
   type AsnUniformSpec,
   type MonitoringClassZone,
   type MonitoringSeatNode,
   type MonitoringSeatStatus,
   type PersonGender,
+  type ProctorAlertTarget,
+  type ProctorWaypoint,
 } from "@/lib/monitoring-3d";
 
 export type CameraPreset = "isometric" | "top";
@@ -20,6 +27,7 @@ interface Monitoring3DSceneProps {
   seats: MonitoringSeatNode[];
   zones: MonitoringClassZone[];
   examTitle?: string;
+  patrolTriggerSeq?: number;
   selectedStudentId: string | null;
   labelMode: "all" | "selected";
   cameraPreset: { kind: CameraPreset; seq: number };
@@ -505,38 +513,290 @@ function createClockTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createProctorTagTexture(
+  bgHex: string,
+  borderHex: string,
+  text: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 360;
+  canvas.height = 72;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = bgHex;
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 344, 56, 14);
+    ctx.fill();
+    ctx.strokeStyle = borderHex;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 19px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    const safe = text.length > 30 ? `${text.slice(0, 28).trim()}..` : text;
+    ctx.fillText(safe, 180, 43);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createProctorTagSprite(
   palette: ThemePalette3D,
   uniformLabel: string
 ): THREE.Sprite {
-  const canvas = document.createElement("canvas");
-  canvas.width = 320;
-  canvas.height = 72;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.fillStyle = palette.primaryHex;
-    ctx.beginPath();
-    ctx.roundRect(8, 8, 304, 56, 14);
-    ctx.fill();
-    ctx.strokeStyle = palette.goldHex;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 20px system-ui, -apple-system, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(`Pengawas • ${uniformLabel}`, 160, 43);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = createProctorTagTexture(
+    palette.primaryHex,
+    palette.goldHex,
+    `Pengawas • ${uniformLabel}`
+  );
   const mat = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
     depthTest: false,
   });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.95, 0.44, 1);
+  sprite.scale.set(2.15, 0.44, 1);
   sprite.renderOrder = 15;
   return sprite;
+}
+
+function updateProctorTagSprite(
+  sprite: THREE.Sprite,
+  bgHex: string,
+  borderHex: string,
+  text: string
+): void {
+  const mat = sprite.material as THREE.SpriteMaterial;
+  mat.map?.dispose();
+  mat.map = createProctorTagTexture(bgHex, borderHex, text);
+  mat.needsUpdate = true;
+}
+
+interface ProctorRig {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  leftLeg?: THREE.Mesh;
+  rightLeg?: THREE.Mesh;
+  skirt?: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  clipboard: THREE.Mesh;
+  tagSprite: THREE.Sprite;
+  inspectRing: THREE.Mesh;
+  isFemale: boolean;
+}
+
+type ProctorMode =
+  | "seated"
+  | "patrol"
+  | "alert_walk"
+  | "alert_inspect"
+  | "returning";
+
+interface ProctorRuntimeState {
+  kelasKey: string;
+  x: number;
+  z: number;
+  rotY: number;
+  walkPhase: number;
+  mode: ProctorMode;
+  waypoints: ProctorWaypoint[];
+  waypointIdx: number;
+  pauseRemainingSec: number;
+  nextPatrolAtMs: number;
+  activeAlert: ProctorAlertTarget | null;
+  currentTagKey: string;
+  uniformLabel: string;
+  palette: ThemePalette3D;
+  home: ProctorWaypoint;
+  zone: MonitoringClassZone;
+  rig: ProctorRig | null;
+}
+
+function lerpAngle(current: number, target: number, t: number): number {
+  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * Math.min(1, t);
+}
+
+/**
+ * Membangun karakter Pengawas Ruang berartikulasi (bisa duduk di kursi pengawas,
+ * berdiri keliling tiap 5 menit, dan menghampiri siswa terindikasi pelanggaran).
+ */
+function createProctorRig(params: {
+  assets: PersonAssets;
+  gender: PersonGender;
+  variantIdx: number;
+  palette: ThemePalette3D;
+  uniformLabel: string;
+  ringGeo: THREE.RingGeometry;
+}): ProctorRig {
+  const { assets, gender, variantIdx, palette, uniformLabel, ringGeo } = params;
+  const root = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  const skinMat = assets.skinMats[variantIdx % assets.skinMats.length];
+  const hairMat = assets.hairMats[variantIdx % assets.hairMats.length];
+  const isFemale = gender === "P";
+
+  let leftLeg: THREE.Mesh | undefined;
+  let rightLeg: THREE.Mesh | undefined;
+  let skirt: THREE.Mesh | undefined;
+
+  if (isFemale) {
+    skirt = new THREE.Mesh(assets.standingSkirtGeo, assets.proctorPantsMat);
+    skirt.position.set(0, 0.38, 0);
+    skirt.scale.set(1.06, 1.05, 1.06);
+    skirt.castShadow = true;
+    bodyGroup.add(skirt);
+  } else {
+    leftLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
+    leftLeg.position.set(-0.1, 0.38, 0);
+    leftLeg.castShadow = true;
+    bodyGroup.add(leftLeg);
+
+    rightLeg = new THREE.Mesh(assets.legGeo, assets.proctorPantsMat);
+    rightLeg.position.set(0.1, 0.38, 0);
+    rightLeg.castShadow = true;
+    bodyGroup.add(rightLeg);
+  }
+
+  const torso = new THREE.Mesh(assets.torsoGeo, assets.proctorUniformMat);
+  torso.position.set(0, 1.0, 0);
+  torso.scale.set(1.08, 1.08, 1.05);
+  torso.castShadow = true;
+  bodyGroup.add(torso);
+
+  const leftArm = new THREE.Mesh(assets.armGeo, assets.proctorUniformMat);
+  leftArm.position.set(-0.27, 0.96, 0.06);
+  leftArm.rotation.x = -0.35;
+  bodyGroup.add(leftArm);
+
+  const rightArm = new THREE.Mesh(assets.armGeo, assets.proctorUniformMat);
+  rightArm.position.set(0.25, 0.98, 0.22);
+  rightArm.rotation.x = -1.05;
+  bodyGroup.add(rightArm);
+
+  const clipboard = new THREE.Mesh(assets.clipboardGeo, assets.clipboardMat);
+  clipboard.position.set(0.16, 0.95, 0.42);
+  clipboard.rotation.x = -0.5;
+  bodyGroup.add(clipboard);
+
+  const head = new THREE.Mesh(assets.headGeo, skinMat);
+  head.position.set(0, 1.48, 0);
+  head.castShadow = true;
+  bodyGroup.add(head);
+
+  if (isFemale) {
+    const wrap = new THREE.Mesh(assets.hijabWrapGeo, assets.proctorHijabMat);
+    wrap.position.set(0, 1.495, -0.028);
+    wrap.castShadow = true;
+    bodyGroup.add(wrap);
+
+    const drape = new THREE.Mesh(assets.hijabDrapeGeo, assets.proctorHijabMat);
+    drape.position.set(0, 1.29, -0.01);
+    drape.castShadow = true;
+    bodyGroup.add(drape);
+  } else {
+    const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
+    hair.position.set(0, 1.52, -0.01);
+    bodyGroup.add(hair);
+  }
+
+  const tagSprite = createProctorTagSprite(palette, uniformLabel);
+  tagSprite.position.set(0, 2.04, 0);
+  root.add(tagSprite);
+
+  const inspectRingMat = new THREE.MeshBasicMaterial({
+    color: 0xe11d48,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.78,
+  });
+  const inspectRing = new THREE.Mesh(ringGeo, inspectRingMat);
+  inspectRing.rotation.x = -Math.PI / 2;
+  inspectRing.visible = false;
+
+  return {
+    root,
+    bodyGroup,
+    leftLeg,
+    rightLeg,
+    skirt,
+    leftArm,
+    rightArm,
+    clipboard,
+    tagSprite,
+    inspectRing,
+    isFemale,
+  };
+}
+
+function applyProctorPose(
+  rig: ProctorRig,
+  pose: "seated" | "walking" | "standing",
+  walkPhase: number
+): void {
+  if (pose === "seated") {
+    rig.bodyGroup.position.y = -0.22;
+    rig.tagSprite.position.y = 1.88;
+    if (rig.isFemale && rig.skirt) {
+      rig.skirt.position.set(0, 0.36, 0.1);
+      rig.skirt.rotation.x = -0.35;
+    } else if (rig.leftLeg && rig.rightLeg) {
+      rig.leftLeg.position.set(-0.1, 0.34, 0.16);
+      rig.leftLeg.rotation.x = -1.15;
+      rig.rightLeg.position.set(0.1, 0.34, 0.16);
+      rig.rightLeg.rotation.x = -1.15;
+    }
+    rig.leftArm.position.set(-0.26, 0.94, 0.14);
+    rig.leftArm.rotation.x = -0.82;
+    rig.rightArm.position.set(0.24, 0.95, 0.22);
+    rig.rightArm.rotation.x = -0.92;
+    rig.clipboard.position.set(0.14, 0.94, 0.4);
+    return;
+  }
+
+  if (pose === "walking") {
+    const swing = Math.sin(walkPhase);
+    rig.bodyGroup.position.y = Math.abs(swing) * 0.035;
+    rig.tagSprite.position.y = 2.08;
+    if (rig.isFemale && rig.skirt) {
+      rig.skirt.position.set(0, 0.38, 0);
+      rig.skirt.rotation.x = swing * 0.14;
+    } else if (rig.leftLeg && rig.rightLeg) {
+      rig.leftLeg.position.set(-0.1, 0.38, swing * 0.06);
+      rig.leftLeg.rotation.x = swing * 0.48;
+      rig.rightLeg.position.set(0.1, 0.38, -swing * 0.06);
+      rig.rightLeg.rotation.x = -swing * 0.48;
+    }
+    rig.leftArm.position.set(-0.27, 0.96, 0.04);
+    rig.leftArm.rotation.x = -swing * 0.42;
+    rig.rightArm.position.set(0.25, 0.98, 0.22);
+    rig.rightArm.rotation.x = -1.02 + swing * 0.08;
+    rig.clipboard.position.set(0.16, 0.96, 0.42);
+    return;
+  }
+
+  // Berdiri tenang / memeriksa meja siswa
+  rig.bodyGroup.position.y = 0;
+  rig.tagSprite.position.y = 2.08;
+  if (rig.isFemale && rig.skirt) {
+    rig.skirt.position.set(0, 0.38, 0);
+    rig.skirt.rotation.x = 0;
+  } else if (rig.leftLeg && rig.rightLeg) {
+    rig.leftLeg.position.set(-0.1, 0.38, 0);
+    rig.leftLeg.rotation.x = 0;
+    rig.rightLeg.position.set(0.1, 0.38, 0);
+    rig.rightLeg.rotation.x = 0;
+  }
+  rig.leftArm.position.set(-0.27, 0.96, 0.08);
+  rig.leftArm.rotation.x = -0.35;
+  rig.rightArm.position.set(0.25, 1.0, 0.24);
+  rig.rightArm.rotation.x = -1.18;
+  rig.clipboard.position.set(0.16, 0.98, 0.43);
 }
 
 /**
@@ -827,6 +1087,7 @@ export default function Monitoring3DScene({
   seats,
   zones,
   examTitle,
+  patrolTriggerSeq = 0,
   selectedStudentId,
   labelMode,
   cameraPreset,
@@ -839,6 +1100,7 @@ export default function Monitoring3DScene({
   const sceneRef = useRef<THREE.Scene | null>(null);
   const dynamicGroupRef = useRef<THREE.Group | null>(null);
   const ceilingGroupRef = useRef<THREE.Group | null>(null);
+  const proctorAgentsRef = useRef<Map<string, ProctorRuntimeState>>(new Map());
   const hallMetricsRef = useRef({
     centerX: 0,
     centerZ: 0,
@@ -1002,8 +1264,14 @@ export default function Monitoring3DScene({
     ro.observe(container);
 
     let rafId = 0;
+    let prevFrameMs = performance.now();
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      const perfNow = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (perfNow - prevFrameMs) / 1000));
+      prevFrameMs = perfNow;
+      const wallNow = Date.now();
+
       if (cameraAnimRef.current.active) {
         camera.position.lerp(cameraAnimRef.current.targetPos, 0.11);
         controls.target.lerp(cameraAnimRef.current.targetLook, 0.11);
@@ -1014,6 +1282,143 @@ export default function Monitoring3DScene({
           cameraAnimRef.current.active = false;
         }
       }
+
+      // Perbarui animasi pengawas tiap kelas (duduk -> patroli tiap 5 menit -> respon cepat pelanggaran)
+      proctorAgentsRef.current.forEach((agent) => {
+        const rig = agent.rig;
+        if (!rig) return;
+
+        let pose: "seated" | "walking" | "standing" = "seated";
+
+        if (agent.mode === "seated") {
+          if (wallNow >= agent.nextPatrolAtMs) {
+            agent.mode = "patrol";
+            agent.waypoints = buildZonePatrolWaypoints(agent.zone);
+            agent.waypointIdx = 0;
+            agent.pauseRemainingSec = 0;
+            agent.nextPatrolAtMs = wallNow + PROCTOR_PATROL_INTERVAL_MS;
+          } else {
+            agent.x = agent.home.x;
+            agent.z = agent.home.z;
+            agent.rotY = lerpAngle(agent.rotY, 0, dt * 6);
+            pose = "seated";
+          }
+        }
+
+        if (
+          agent.mode === "patrol" ||
+          agent.mode === "alert_walk" ||
+          agent.mode === "returning"
+        ) {
+          const wp = agent.waypoints[agent.waypointIdx];
+          if (!wp) {
+            if (agent.mode === "alert_walk" && agent.activeAlert) {
+              agent.mode = "alert_inspect";
+              pose = "standing";
+            } else {
+              agent.x = agent.home.x;
+              agent.z = agent.home.z;
+              agent.mode = "seated";
+              agent.nextPatrolAtMs = wallNow + PROCTOR_PATROL_INTERVAL_MS;
+              pose = "seated";
+            }
+          } else if (agent.pauseRemainingSec > 0) {
+            agent.pauseRemainingSec = Math.max(0, agent.pauseRemainingSec - dt);
+            // Saat berhenti mengecek di lorong, hadap ke tengah barisan siswa
+            const lookAngle = Math.atan2(
+              agent.zone.center.x - agent.x,
+              agent.zone.center.z - agent.z
+            );
+            agent.rotY = lerpAngle(agent.rotY, lookAngle, dt * 5);
+            pose = "standing";
+          } else {
+            const dx = wp.x - agent.x;
+            const dz = wp.z - agent.z;
+            const dist = Math.hypot(dx, dz);
+            const speed = agent.mode === "alert_walk" ? 2.65 : 1.55;
+            const step = speed * dt;
+
+            if (dist <= step + 0.04) {
+              agent.x = wp.x;
+              agent.z = wp.z;
+              agent.waypointIdx += 1;
+              if (wp.pauseSec && wp.pauseSec > 0) {
+                agent.pauseRemainingSec = wp.pauseSec;
+                pose = "standing";
+              } else {
+                pose = "walking";
+              }
+            } else {
+              agent.x += (dx / dist) * step;
+              agent.z += (dz / dist) * step;
+              const moveAngle = Math.atan2(dx, dz);
+              agent.rotY = lerpAngle(agent.rotY, moveAngle, dt * 8);
+              agent.walkPhase += dt * (agent.mode === "alert_walk" ? 9.5 : 6.8);
+              pose = "walking";
+            }
+          }
+        } else if (agent.mode === "alert_inspect" && agent.activeAlert) {
+          const lookAngle = Math.atan2(
+            agent.activeAlert.seatX - agent.x,
+            agent.activeAlert.seatZ - agent.z
+          );
+          agent.rotY = lerpAngle(agent.rotY, lookAngle, dt * 6);
+          pose = "standing";
+        }
+
+        rig.root.position.set(agent.x, 0.08, agent.z);
+        rig.root.rotation.y = agent.rotY;
+        applyProctorPose(rig, pose, agent.walkPhase);
+
+        // Sinkronisasi cincin sorot di bawah siswa yang sedang didatangi pengawas
+        const showRing =
+          (agent.mode === "alert_walk" || agent.mode === "alert_inspect") &&
+          agent.activeAlert !== null;
+        rig.inspectRing.visible = showRing;
+        if (showRing && agent.activeAlert) {
+          rig.inspectRing.position.set(
+            agent.activeAlert.seatX,
+            0.1,
+            agent.activeAlert.seatZ
+          );
+          const pulseScale = 1 + Math.sin(perfNow * 0.005) * 0.05;
+          rig.inspectRing.scale.setScalar(pulseScale);
+          const ringMat = rig.inspectRing.material as THREE.MeshBasicMaterial;
+          ringMat.color.setHex(
+            agent.activeAlert.priority === "terkunci" ? 0xe11d48 : 0xd97706
+          );
+        }
+
+        // Perbarui teks tag status di atas pengawas hanya saat status berubah
+        let nextTagKey = "standby";
+        let tagBg = agent.palette.primaryHex;
+        let tagBorder = agent.palette.goldHex;
+        let tagText = `Pengawas • ${agent.uniformLabel}`;
+
+        if (
+          (agent.mode === "alert_walk" || agent.mode === "alert_inspect") &&
+          agent.activeAlert
+        ) {
+          const isLocked = agent.activeAlert.priority === "terkunci";
+          nextTagKey = `alert:${agent.activeAlert.studentId}:${agent.activeAlert.priority}`;
+          tagBg = isLocked ? "#be123c" : "#b45309";
+          tagBorder = "#fef08a";
+          tagText = isLocked
+            ? `Cek ${agent.activeAlert.studentName} (TERKUNCI)`
+            : `Cek ${agent.activeAlert.studentName}`;
+        } else if (agent.mode === "patrol") {
+          nextTagKey = "patrol";
+          tagBg = "#047857";
+          tagBorder = "#a7f3d0";
+          tagText = "Pengawas • Patroli Keliling";
+        }
+
+        if (agent.currentTagKey !== nextTagKey) {
+          agent.currentTagKey = nextTagKey;
+          updateProctorTagSprite(rig.tagSprite, tagBg, tagBorder, tagText);
+        }
+      });
+
       // Sembunyikan plafon otomatis ketika kamera naik tinggi (misal mode Denah)
       if (ceilingGroupRef.current) {
         ceilingGroupRef.current.visible =
@@ -1568,20 +1973,129 @@ export default function Monitoring3DScene({
         group.add(leg);
       }
 
-      // Pengawas Ruang memakai seragam ASN sesuai hari (bergantian perempuan berhijab & laki-laki antar kelas)
+      // Kursi Pengawas di belakang meja depan (menghadap ke siswa +Z)
+      const proctorHome = getProctorHomePosition(z);
+      const pChairSeat = new THREE.Mesh(chairSeatGeo, chairMat);
+      pChairSeat.position.set(proctorHome.x, 0.48, proctorHome.z);
+      pChairSeat.castShadow = true;
+      group.add(pChairSeat);
+
+      const pChairBack = new THREE.Mesh(chairBackGeo, chairMat);
+      pChairBack.position.set(proctorHome.x, 0.73, proctorHome.z - 0.24);
+      pChairBack.castShadow = true;
+      group.add(pChairBack);
+
+      for (const [cx, cz] of [
+        [-0.22, -0.2],
+        [0.22, -0.2],
+        [-0.22, 0.2],
+        [0.22, 0.2],
+      ] as Array<[number, number]>) {
+        const cLeg = new THREE.Mesh(chairLegGeo, legMat);
+        cLeg.position.set(proctorHome.x + cx, 0.26, proctorHome.z + cz);
+        group.add(cLeg);
+      }
+
+      // Pengawas Ruang berartikulasi memakai seragam ASN sesuai hari (bergantian L/P berhijab antar kelas)
       const proctorGender: PersonGender = zoneIdx % 2 === 0 ? "P" : "L";
-      const proctorPerson = createPersonMesh({
+      const proctorRig = createProctorRig({
         assets: personAssets,
-        role: "proctor",
         gender: proctorGender,
         variantIdx: zoneIdx + 1,
+        palette,
+        uniformLabel: asnUniform.label,
+        ringGeo,
       });
-      proctorPerson.position.set(roomCenterX, 0.08, proctorDeskZ - 0.56);
-      group.add(proctorPerson);
+      group.add(proctorRig.root);
+      group.add(proctorRig.inspectRing);
 
-      const proctorTag = createProctorTagSprite(palette, asnUniform.label);
-      proctorTag.position.set(roomCenterX, 2.08, proctorDeskZ - 0.56);
-      group.add(proctorTag);
+      // Pertahankan posisi & timer 5 menit pengawas lintas polling, namun langsung interupsi bila ada pelanggaran
+      const nowMs = Date.now();
+      const alertTarget = pickZoneProctorAlertTarget(z, seats, nowMs);
+      const prev = proctorAgentsRef.current.get(z.kelasKey);
+
+      const nextState: ProctorRuntimeState = prev
+        ? {
+            ...prev,
+            home: proctorHome,
+            zone: z,
+            palette,
+            uniformLabel: asnUniform.label,
+            currentTagKey: "standby",
+            rig: proctorRig,
+          }
+        : {
+            kelasKey: z.kelasKey,
+            x: proctorHome.x,
+            z: proctorHome.z,
+            rotY: 0,
+            walkPhase: 0,
+            mode: "seated",
+            waypoints: [],
+            waypointIdx: 0,
+            pauseRemainingSec: 0,
+            nextPatrolAtMs: nowMs + PROCTOR_PATROL_INTERVAL_MS + zoneIdx * 15000,
+            activeAlert: null,
+            currentTagKey: "standby",
+            uniformLabel: asnUniform.label,
+            palette,
+            home: proctorHome,
+            zone: z,
+            rig: proctorRig,
+          };
+
+      if (alertTarget) {
+        const sameTarget =
+          nextState.activeAlert?.studentId === alertTarget.studentId &&
+          (nextState.mode === "alert_walk" || nextState.mode === "alert_inspect");
+        if (!sameTarget) {
+          nextState.activeAlert = alertTarget;
+          nextState.mode = "alert_walk";
+          nextState.waypoints = buildProctorSafePath(
+            z,
+            { x: nextState.x, z: nextState.z },
+            { x: alertTarget.inspectX, z: alertTarget.inspectZ }
+          );
+          nextState.waypointIdx = 0;
+          nextState.pauseRemainingSec = 0;
+        } else {
+          nextState.activeAlert = alertTarget;
+        }
+      } else if (
+        nextState.mode === "alert_walk" ||
+        nextState.mode === "alert_inspect"
+      ) {
+        nextState.activeAlert = null;
+        nextState.mode = "returning";
+        nextState.waypoints = buildProctorSafePath(
+          z,
+          { x: nextState.x, z: nextState.z },
+          proctorHome
+        );
+        nextState.waypointIdx = 0;
+        nextState.pauseRemainingSec = 0;
+      }
+
+      proctorRig.root.position.set(nextState.x, 0.08, nextState.z);
+      proctorRig.root.rotation.y = nextState.rotY;
+      applyProctorPose(
+        proctorRig,
+        nextState.mode === "seated"
+          ? "seated"
+          : nextState.mode === "alert_inspect"
+          ? "standing"
+          : "walking",
+        nextState.walkPhase
+      );
+      proctorAgentsRef.current.set(z.kelasKey, nextState);
+    });
+
+    // Hapus state pengawas untuk kelas yang tidak lagi tampil pada filter aktif
+    const activeZoneKeys = new Set(zones.map((z) => z.kelasKey));
+    proctorAgentsRef.current.forEach((_val, key) => {
+      if (!activeZoneKeys.has(key)) {
+        proctorAgentsRef.current.delete(key);
+      }
     });
 
     // 8. Render tiap meja siswa + kursi + siswa SMK seragam putih abu-abu (L / P berhijab) + monitor
@@ -1856,6 +2370,21 @@ export default function Monitoring3DScene({
       };
     }
   }, [cameraPreset, zones.length]);
+
+  // Picu patroli keliling manual untuk seluruh pengawas yang sedang duduk standby
+  useEffect(() => {
+    if (patrolTriggerSeq === 0) return;
+    const nowMs = Date.now();
+    proctorAgentsRef.current.forEach((agent) => {
+      if (agent.mode === "seated") {
+        agent.mode = "patrol";
+        agent.waypoints = buildZonePatrolWaypoints(agent.zone);
+        agent.waypointIdx = 0;
+        agent.pauseRemainingSec = 0;
+        agent.nextPatrolAtMs = nowMs + PROCTOR_PATROL_INTERVAL_MS;
+      }
+    });
+  }, [patrolTriggerSeq]);
 
   // Terbangkan kamera ke meja siswa tertentu
   useEffect(() => {

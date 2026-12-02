@@ -30,6 +30,7 @@ import {
   Compass,
   Copy,
   Eye,
+  Footprints,
   Layers,
   Maximize2,
   Minimize2,
@@ -95,6 +96,7 @@ export default function AdminMonitoring3DPage() {
 
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [isTheaterMode, setIsTheaterMode] = useState(false);
+  const [patrolTriggerSeq, setPatrolTriggerSeq] = useState(0);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [bannerToast, setBannerToast] = useState<string>("");
 
@@ -806,6 +808,20 @@ export default function AdminMonitoring3DPage() {
 
             <button
               type="button"
+              onClick={() => {
+                setPatrolTriggerSeq((s) => s + 1);
+                setBannerToast("Pengawas mulai berkeliling mengecek ruangan...");
+                setTimeout(() => setBannerToast(""), 3500);
+              }}
+              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold cursor-pointer"
+              title="Minta pengawas berdiri keliling ruangan sekarang (otomatis tiap 5 menit, dan langsung menghampiri jika ada pelanggaran)"
+            >
+              <Footprints className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Patroli</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() =>
                 setLabelMode((m) => (m === "all" ? "selected" : "all"))
               }
@@ -838,6 +854,7 @@ export default function AdminMonitoring3DPage() {
           seats={sceneData.seats}
           zones={sceneData.zones}
           examTitle={selectedExam?.judul}
+          patrolTriggerSeq={patrolTriggerSeq}
           selectedStudentId={selectedStudentId}
           labelMode={labelMode}
           cameraPreset={cameraPreset}
