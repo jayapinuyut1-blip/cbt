@@ -1,59 +1,5 @@
 import type { Profile } from "@/types/cbt";
 
-export type Monitoring3DThemeId =
-  | "kelas"
-  | "lab_kayu"
-  | "aula"
-  | "command_dark";
-
-export interface Monitoring3DThemeMeta {
-  id: Monitoring3DThemeId;
-  label: string;
-  shortDesc: string;
-  isDark: boolean;
-}
-
-export const MONITORING_3D_THEMES: Monitoring3DThemeMeta[] = [
-  {
-    id: "kelas",
-    label: "Kelas Sekolah",
-    shortDesc: "Ruang kelas putih bersih dengan whiteboard & jendela",
-    isDark: false,
-  },
-  {
-    id: "lab_kayu",
-    label: "Lab Modern Kayu",
-    shortDesc: "Lantai parket kayu hangat & partisi kaca lab komputer",
-    isDark: false,
-  },
-  {
-    id: "aula",
-    label: "Aula Terbuka",
-    shortDesc: "Hall ujian terbuka tanpa sekat dinding tinggi",
-    isDark: false,
-  },
-  {
-    id: "command_dark",
-    label: "Command Center",
-    shortDesc: "Mode gelap kontras tinggi untuk TV & proyektor posko",
-    isDark: true,
-  },
-];
-
-export function normalizeMonitoring3DTheme(
-  raw: string | null | undefined
-): Monitoring3DThemeId {
-  if (
-    raw === "kelas" ||
-    raw === "lab_kayu" ||
-    raw === "aula" ||
-    raw === "command_dark"
-  ) {
-    return raw;
-  }
-  return "kelas";
-}
-
 export type MonitoringSeatStatus =
   | "belum"
   | "mengerjakan"

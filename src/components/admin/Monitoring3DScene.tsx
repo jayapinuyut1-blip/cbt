@@ -5,7 +5,6 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   SEAT_STATUS_META,
-  type Monitoring3DThemeId,
   type MonitoringClassZone,
   type MonitoringSeatNode,
   type MonitoringSeatStatus,
@@ -17,153 +16,11 @@ interface Monitoring3DSceneProps {
   seats: MonitoringSeatNode[];
   zones: MonitoringClassZone[];
   examTitle?: string;
-  sceneTheme?: Monitoring3DThemeId;
   selectedStudentId: string | null;
   labelMode: "all" | "selected";
   cameraPreset: { kind: CameraPreset; seq: number };
   focusRequest: { studentId: string; seq: number } | null;
   onSelectStudent: (studentId: string | null) => void;
-}
-
-interface RoomThemeSpec {
-  canvasHex: string | null;
-  outerFloorHex: number;
-  gridMajorHex: number;
-  gridMinorHex: number;
-  hemiSkyHex: number;
-  hemiGroundHex: number;
-  hemiIntensity: number;
-  sunHex: number;
-  sunIntensity: number;
-  zoneFloorHex: number;
-  zoneBorderHex: number;
-  wallHex: number;
-  trimHex: number;
-  windowHex: number;
-  windowEmissiveHex: number;
-  windowEmissiveIntensity: number;
-  deskTopHex: number;
-  deskLegHex: number;
-  chairHex: number;
-  frameHex: number;
-  hasWalls: boolean;
-  hasDeskGlassDivider: boolean;
-  screenBoost: number;
-  progressBgHex: number;
-}
-
-function getRoomThemeSpec(theme: Monitoring3DThemeId): RoomThemeSpec {
-  switch (theme) {
-    case "lab_kayu":
-      return {
-        canvasHex: "#f6efe6",
-        outerFloorHex: 0xe6dac8,
-        gridMajorHex: 0xd1bfa6,
-        gridMinorHex: 0xdfd1bd,
-        hemiSkyHex: 0xfffaf0,
-        hemiGroundHex: 0xd6c3a8,
-        hemiIntensity: 1.14,
-        sunHex: 0xfff6e5,
-        sunIntensity: 1.12,
-        zoneFloorHex: 0xe2ccb0,
-        zoneBorderHex: 0xa68a64,
-        wallHex: 0xfaf5ed,
-        trimHex: 0xb5946d,
-        windowHex: 0xcbeafe,
-        windowEmissiveHex: 0xfef3c7,
-        windowEmissiveIntensity: 0.35,
-        deskTopHex: 0xc89f72,
-        deskLegHex: 0x5c4738,
-        chairHex: 0x4a3b32,
-        frameHex: 0x1c1917,
-        hasWalls: true,
-        hasDeskGlassDivider: true,
-        screenBoost: 1.0,
-        progressBgHex: 0xd6c7b4,
-      };
-    case "aula":
-      return {
-        canvasHex: "#eef4fb",
-        outerFloorHex: 0xdbe5f0,
-        gridMajorHex: 0xc2d0e0,
-        gridMinorHex: 0xd3dfec,
-        hemiSkyHex: 0xffffff,
-        hemiGroundHex: 0xcbd5e1,
-        hemiIntensity: 1.18,
-        sunHex: 0xffffff,
-        sunIntensity: 1.04,
-        zoneFloorHex: 0xf1f5f9,
-        zoneBorderHex: 0x64748b,
-        wallHex: 0xf8fafc,
-        trimHex: 0x94a3b8,
-        windowHex: 0xbae6fd,
-        windowEmissiveHex: 0xe0f2fe,
-        windowEmissiveIntensity: 0.3,
-        deskTopHex: 0xffffff,
-        deskLegHex: 0x475569,
-        chairHex: 0x334155,
-        frameHex: 0x0f172a,
-        hasWalls: false,
-        hasDeskGlassDivider: false,
-        screenBoost: 1.0,
-        progressBgHex: 0xe2e8f0,
-      };
-    case "command_dark":
-      return {
-        canvasHex: "#0b1120",
-        outerFloorHex: 0x0f172a,
-        gridMajorHex: 0x1e293b,
-        gridMinorHex: 0x172033,
-        hemiSkyHex: 0x94a3b8,
-        hemiGroundHex: 0x0f172a,
-        hemiIntensity: 0.95,
-        sunHex: 0xe2e8f0,
-        sunIntensity: 0.85,
-        zoneFloorHex: 0x111827,
-        zoneBorderHex: 0x38bdf8,
-        wallHex: 0x1e293b,
-        trimHex: 0x334155,
-        windowHex: 0x0284c7,
-        windowEmissiveHex: 0x0369a1,
-        windowEmissiveIntensity: 0.28,
-        deskTopHex: 0x1e293b,
-        deskLegHex: 0x475569,
-        chairHex: 0x334155,
-        frameHex: 0x020617,
-        hasWalls: true,
-        hasDeskGlassDivider: false,
-        screenBoost: 1.85,
-        progressBgHex: 0x1e293b,
-      };
-    case "kelas":
-    default:
-      return {
-        canvasHex: null,
-        outerFloorHex: 0xe2e8f0,
-        gridMajorHex: 0xcbd5e1,
-        gridMinorHex: 0xdbe3ee,
-        hemiSkyHex: 0xffffff,
-        hemiGroundHex: 0xcbd5e1,
-        hemiIntensity: 1.12,
-        sunHex: 0xfffdf8,
-        sunIntensity: 1.08,
-        zoneFloorHex: 0xfefefe,
-        zoneBorderHex: 0x94a3b8,
-        wallHex: 0xf8fafc,
-        trimHex: 0xcbd5e1,
-        windowHex: 0xbae6fd,
-        windowEmissiveHex: 0xe0f2fe,
-        windowEmissiveIntensity: 0.35,
-        deskTopHex: 0xffffff,
-        deskLegHex: 0x64748b,
-        chairHex: 0x475569,
-        frameHex: 0x1e293b,
-        hasWalls: true,
-        hasDeskGlassDivider: false,
-        screenBoost: 1.0,
-        progressBgHex: 0xe2e8f0,
-      };
-  }
 }
 
 const STATUS_BADGE_HEX: Record<MonitoringSeatStatus, string> = {
@@ -607,7 +464,6 @@ export default function Monitoring3DScene({
   seats,
   zones,
   examTitle,
-  sceneTheme = "kelas",
   selectedStudentId,
   labelMode,
   cameraPreset,
@@ -618,10 +474,6 @@ export default function Monitoring3DScene({
   const [webglError, setWebglError] = useState(false);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
-  const floorMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
-  const gridRef = useRef<THREE.GridHelper | null>(null);
-  const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
-  const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const dynamicGroupRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -694,7 +546,6 @@ export default function Monitoring3DScene({
       roughness: 0.95,
       metalness: 0.0,
     });
-    floorMatRef.current = floorMat;
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.02;
@@ -704,12 +555,10 @@ export default function Monitoring3DScene({
     const grid = new THREE.GridHelper(140, 70, 0xcbd5e1, 0xdbe3ee);
     grid.position.y = -0.01;
     scene.add(grid);
-    gridRef.current = grid;
 
     // Pencahayaan ruang kelas pagi hari (hangat & merata)
     const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.12);
     scene.add(hemi);
-    hemiLightRef.current = hemi;
 
     const sun = new THREE.DirectionalLight(0xfffdf8, 1.08);
     sun.position.set(20, 30, 18);
@@ -723,7 +572,6 @@ export default function Monitoring3DScene({
     sun.shadow.camera.top = 32;
     sun.shadow.camera.bottom = -32;
     scene.add(sun);
-    sunLightRef.current = sun;
 
     const dynamicGroup = new THREE.Group();
     scene.add(dynamicGroup);
@@ -818,17 +666,11 @@ export default function Monitoring3DScene({
       controls.dispose();
       floorGeo.dispose();
       floorMat.dispose();
-      if (gridRef.current) {
-        gridRef.current.geometry.dispose();
-        const gm = gridRef.current.material;
-        if (Array.isArray(gm)) gm.forEach((m) => m.dispose());
-        else gm.dispose();
-      }
       renderer.dispose();
     };
   }, []);
 
-  // Bangun ulang ruang kelas nyata, pengawas, dan seluruh siswa sesuai tema 3D
+  // Bangun ulang ruang kelas nyata, pengawas, dan seluruh siswa
   useEffect(() => {
     const group = dynamicGroupRef.current;
     if (!group) return;
@@ -861,42 +703,10 @@ export default function Monitoring3DScene({
     hitMeshesRef.current = [];
     seatPositionsRef.current = new Map();
     const palette = readActiveCbtPalette();
-    const themeSpec = getRoomThemeSpec(sceneTheme);
-    const activeBgHex = themeSpec.canvasHex ?? palette.canvasHex;
-
     if (sceneRef.current) {
-      const bgColor = new THREE.Color(activeBgHex);
+      const bgColor = new THREE.Color(palette.canvasHex);
       sceneRef.current.background = bgColor;
       sceneRef.current.fog = new THREE.Fog(bgColor, 48, 110);
-
-      if (floorMatRef.current) {
-        floorMatRef.current.color.setHex(themeSpec.outerFloorHex);
-      }
-      if (hemiLightRef.current) {
-        hemiLightRef.current.color.setHex(themeSpec.hemiSkyHex);
-        hemiLightRef.current.groundColor.setHex(themeSpec.hemiGroundHex);
-        hemiLightRef.current.intensity = themeSpec.hemiIntensity;
-      }
-      if (sunLightRef.current) {
-        sunLightRef.current.color.setHex(themeSpec.sunHex);
-        sunLightRef.current.intensity = themeSpec.sunIntensity;
-      }
-      if (gridRef.current) {
-        sceneRef.current.remove(gridRef.current);
-        gridRef.current.geometry.dispose();
-        const oldGm = gridRef.current.material;
-        if (Array.isArray(oldGm)) oldGm.forEach((m) => m.dispose());
-        else oldGm.dispose();
-      }
-      const nextGrid = new THREE.GridHelper(
-        140,
-        70,
-        themeSpec.gridMajorHex,
-        themeSpec.gridMinorHex
-      );
-      nextGrid.position.y = -0.01;
-      sceneRef.current.add(nextGrid);
-      gridRef.current = nextGrid;
     }
 
     // Geometri bersama meja, kursi, dan monitor
@@ -905,7 +715,6 @@ export default function Monitoring3DScene({
     const monitorFrameGeo = new THREE.BoxGeometry(0.68, 0.44, 0.05);
     const monitorScreenGeo = new THREE.PlaneGeometry(0.6, 0.36);
     const monitorStandGeo = new THREE.CylinderGeometry(0.03, 0.06, 0.16, 8);
-    const deskGlassGeo = new THREE.BoxGeometry(1.42, 0.38, 0.03);
     const chairSeatGeo = new THREE.BoxGeometry(0.54, 0.06, 0.5);
     const chairBackGeo = new THREE.BoxGeometry(0.52, 0.44, 0.06);
     const chairLegGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.44, 6);
@@ -942,66 +751,55 @@ export default function Monitoring3DScene({
     };
 
     const deskTopMat = new THREE.MeshStandardMaterial({
-      color: themeSpec.deskTopHex,
-      roughness: sceneTheme === "lab_kayu" ? 0.62 : 0.5,
+      color: 0xffffff,
+      roughness: 0.5,
     });
     const legMat = new THREE.MeshStandardMaterial({
-      color: themeSpec.deskLegHex,
+      color: 0x64748b,
       roughness: 0.6,
     });
     const frameMat = new THREE.MeshStandardMaterial({
-      color: themeSpec.frameHex,
+      color: 0x1e293b,
       roughness: 0.45,
     });
     const chairMat = new THREE.MeshStandardMaterial({
-      color: themeSpec.chairHex,
+      color: 0x475569,
       roughness: 0.7,
     });
     const selectRingMat = new THREE.MeshBasicMaterial({
-      color:
-        sceneTheme === "command_dark"
-          ? 0x38bdf8
-          : new THREE.Color(palette.primaryHex),
+      color: new THREE.Color(palette.primaryHex),
       side: THREE.DoubleSide,
     });
 
     const wallMat = new THREE.MeshStandardMaterial({
-      color: themeSpec.wallHex,
+      color: 0xf8fafc,
       roughness: 0.9,
     });
     const trimMat = new THREE.MeshStandardMaterial({
-      color: themeSpec.trimHex,
+      color: 0xcbd5e1,
       roughness: 0.7,
     });
     const windowGlassMat = new THREE.MeshStandardMaterial({
-      color: themeSpec.windowHex,
-      emissive: themeSpec.windowEmissiveHex,
-      emissiveIntensity: themeSpec.windowEmissiveIntensity,
+      color: 0xbae6fd,
+      emissive: 0xe0f2fe,
+      emissiveIntensity: 0.35,
       transparent: true,
       opacity: 0.65,
       roughness: 0.15,
     });
-    const deskGlassMat = new THREE.MeshStandardMaterial({
-      color: 0xdbeafe,
-      emissive: 0xeff6ff,
-      emissiveIntensity: 0.18,
-      transparent: true,
-      opacity: 0.38,
-      roughness: 0.12,
-    });
 
-    // 1. Render latar ruang (kelas, lab kayu, aula terbuka, atau command center) + Pengawas Ruang
+    // 1. Render latar ruang kelas nyata + papan tulis + jendela + Pengawas Ruang
     for (const z of zones) {
       const roomWidth = Math.max(5.5, z.bounds.maxX - z.bounds.minX + 1.4);
       const roomDepth = Math.max(5.2, z.bounds.maxZ - z.bounds.minZ + 1.9);
       const roomCenterX = z.center.x;
       const roomCenterZ = z.center.z - 0.35;
 
-      // Lantai ruang kelas / karpet zona
+      // Lantai keramik ruang kelas
       const zoneGeo = new THREE.BoxGeometry(roomWidth, 0.06, roomDepth);
       const zoneMat = new THREE.MeshStandardMaterial({
-        color: themeSpec.zoneFloorHex,
-        roughness: sceneTheme === "lab_kayu" ? 0.65 : 0.78,
+        color: 0xfefefe,
+        roughness: 0.78,
       });
       const zonePlate = new THREE.Mesh(zoneGeo, zoneMat);
       zonePlate.position.set(roomCenterX, 0.03, roomCenterZ);
@@ -1009,151 +807,97 @@ export default function Monitoring3DScene({
       group.add(zonePlate);
 
       const borderGeo = new THREE.EdgesGeometry(zoneGeo);
-      const borderMat = new THREE.LineBasicMaterial({
-        color: themeSpec.zoneBorderHex,
-      });
+      const borderMat = new THREE.LineBasicMaterial({ color: 0x94a3b8 });
       const border = new THREE.LineSegments(borderGeo, borderMat);
       border.position.copy(zonePlate.position);
       group.add(border);
 
+      // Dinding Depan Kelas (berisi papan tulis whiteboard + jam dinding)
       const frontWallZ = roomCenterZ - roomDepth / 2;
+      const frontWallGeo = new THREE.BoxGeometry(roomWidth, 3.05, 0.16);
+      const frontWall = new THREE.Mesh(frontWallGeo, wallMat);
+      frontWall.position.set(roomCenterX, 1.525, frontWallZ);
+      frontWall.receiveShadow = true;
+      frontWall.castShadow = true;
+      group.add(frontWall);
+
+      // Plint bawah dinding depan
+      const plinthGeo = new THREE.BoxGeometry(roomWidth + 0.02, 0.14, 0.19);
+      const plinth = new THREE.Mesh(plinthGeo, trimMat);
+      plinth.position.set(roomCenterX, 0.09, frontWallZ);
+      group.add(plinth);
+
+      // Papan Tulis Whiteboard besar di dinding depan
       const wbWidth = Math.min(roomWidth * 0.62, 5.2);
       const wbHeight = 1.65;
+      const wbFrameGeo = new THREE.BoxGeometry(wbWidth + 0.14, wbHeight + 0.14, 0.06);
+      const wbFrame = new THREE.Mesh(wbFrameGeo, trimMat);
+      wbFrame.position.set(roomCenterX, 1.75, frontWallZ + 0.1);
+      group.add(wbFrame);
 
-      if (themeSpec.hasWalls) {
-        // Dinding Depan Kelas (berisi papan tulis whiteboard + jam dinding)
-        const frontWallGeo = new THREE.BoxGeometry(roomWidth, 3.05, 0.16);
-        const frontWall = new THREE.Mesh(frontWallGeo, wallMat);
-        frontWall.position.set(roomCenterX, 1.525, frontWallZ);
-        frontWall.receiveShadow = true;
-        frontWall.castShadow = true;
-        group.add(frontWall);
+      const wbPlaneGeo = new THREE.PlaneGeometry(wbWidth, wbHeight);
+      const wbTex = createWhiteboardTexture(z.kelasName, palette, examTitle);
+      const wbMat = new THREE.MeshStandardMaterial({
+        map: wbTex,
+        roughness: 0.35,
+      });
+      const whiteboard = new THREE.Mesh(wbPlaneGeo, wbMat);
+      whiteboard.position.set(roomCenterX, 1.75, frontWallZ + 0.135);
+      group.add(whiteboard);
 
-        // Plint bawah dinding depan
-        const plinthGeo = new THREE.BoxGeometry(roomWidth + 0.02, 0.14, 0.19);
-        const plinth = new THREE.Mesh(plinthGeo, trimMat);
-        plinth.position.set(roomCenterX, 0.09, frontWallZ);
-        group.add(plinth);
-
-        // Papan Tulis Whiteboard besar di dinding depan
-        const wbFrameGeo = new THREE.BoxGeometry(
-          wbWidth + 0.14,
-          wbHeight + 0.14,
-          0.06
-        );
-        const wbFrame = new THREE.Mesh(wbFrameGeo, trimMat);
-        wbFrame.position.set(roomCenterX, 1.75, frontWallZ + 0.1);
-        group.add(wbFrame);
-
-        const wbPlaneGeo = new THREE.PlaneGeometry(wbWidth, wbHeight);
-        const wbTex = createWhiteboardTexture(z.kelasName, palette, examTitle);
-        const wbMat = new THREE.MeshStandardMaterial({
-          map: wbTex,
-          roughness: 0.35,
-          emissive: sceneTheme === "command_dark" ? 0x1e293b : 0x000000,
-          emissiveIntensity: sceneTheme === "command_dark" ? 0.25 : 0,
+      // Jam Dinding bulat di sisi kanan atas papan tulis (jika dinding cukup lebar)
+      if (roomWidth >= 7.2) {
+        const clockGeo = new THREE.CircleGeometry(0.28, 24);
+        const clockMat = new THREE.MeshStandardMaterial({
+          map: createClockTexture(),
+          roughness: 0.4,
         });
-        const whiteboard = new THREE.Mesh(wbPlaneGeo, wbMat);
-        whiteboard.position.set(roomCenterX, 1.75, frontWallZ + 0.135);
-        group.add(whiteboard);
-
-        // Jam Dinding bulat di sisi kanan atas papan tulis (jika dinding cukup lebar)
-        if (roomWidth >= 7.2) {
-          const clockGeo = new THREE.CircleGeometry(0.28, 24);
-          const clockMat = new THREE.MeshStandardMaterial({
-            map: createClockTexture(),
-            roughness: 0.4,
-          });
-          const wallClock = new THREE.Mesh(clockGeo, clockMat);
-          wallClock.position.set(
-            roomCenterX + wbWidth / 2 + 0.65,
-            2.45,
-            frontWallZ + 0.1
-          );
-          group.add(wallClock);
-        }
-
-        // Dinding Samping Kiri dengan Jendela Kaca Terang
-        const leftWallX = roomCenterX - roomWidth / 2;
-        const leftWallLowerGeo = new THREE.BoxGeometry(0.16, 1.05, roomDepth);
-        const leftWallLower = new THREE.Mesh(leftWallLowerGeo, wallMat);
-        leftWallLower.position.set(leftWallX, 0.525, roomCenterZ);
-        leftWallLower.receiveShadow = true;
-        group.add(leftWallLower);
-
-        const leftWallTopGeo = new THREE.BoxGeometry(0.16, 0.45, roomDepth);
-        const leftWallTop = new THREE.Mesh(leftWallTopGeo, wallMat);
-        leftWallTop.position.set(leftWallX, 2.825, roomCenterZ);
-        group.add(leftWallTop);
-
-        // Jendela kaca sepanjang dinding kiri + pilar pembatas jendela
-        const glassPaneGeo = new THREE.BoxGeometry(
-          0.05,
-          1.55,
-          Math.max(1.2, roomDepth - 0.6)
+        const wallClock = new THREE.Mesh(clockGeo, clockMat);
+        wallClock.position.set(
+          roomCenterX + wbWidth / 2 + 0.65,
+          2.45,
+          frontWallZ + 0.1
         );
-        const glassPane = new THREE.Mesh(glassPaneGeo, windowGlassMat);
-        glassPane.position.set(leftWallX, 1.825, roomCenterZ);
-        group.add(glassPane);
-
-        const pillarCount = Math.max(2, Math.floor(roomDepth / 2.6) + 1);
-        const pillarGeo = new THREE.BoxGeometry(0.18, 1.6, 0.16);
-        for (let pIdx = 0; pIdx < pillarCount; pIdx++) {
-          const pz =
-            roomCenterZ -
-            roomDepth / 2 +
-            0.1 +
-            (pIdx * (roomDepth - 0.2)) / Math.max(1, pillarCount - 1);
-          const pillar = new THREE.Mesh(pillarGeo, wallMat);
-          pillar.position.set(leftWallX, 1.825, pz);
-          pillar.castShadow = true;
-          group.add(pillar);
-        }
-
-        // Papan nama zona kelas di atas dinding depan
-        const sign = createZoneSignSprite(z.kelasName, z.seatCount, palette);
-        sign.position.set(roomCenterX, 3.65, frontWallZ);
-        group.add(sign);
-      } else {
-        // Mode Aula Terbuka: lis batas zona rendah & papan berdiri tanpa tembok tinggi
-        const railGeo = new THREE.BoxGeometry(roomWidth, 0.14, 0.12);
-        const frontRail = new THREE.Mesh(railGeo, trimMat);
-        frontRail.position.set(roomCenterX, 0.11, frontWallZ);
-        group.add(frontRail);
-
-        const standBoardW = Math.min(wbWidth, 4.2);
-        const standBoardH = 1.25;
-        const standPostGeo = new THREE.CylinderGeometry(0.035, 0.045, 2.25, 8);
-        for (const px of [-standBoardW / 2 + 0.15, standBoardW / 2 - 0.15]) {
-          const post = new THREE.Mesh(standPostGeo, frameMat);
-          post.position.set(roomCenterX + px, 1.15, frontWallZ);
-          post.castShadow = true;
-          group.add(post);
-        }
-
-        const wbFrameGeo = new THREE.BoxGeometry(
-          standBoardW + 0.1,
-          standBoardH + 0.1,
-          0.06
-        );
-        const wbFrame = new THREE.Mesh(wbFrameGeo, trimMat);
-        wbFrame.position.set(roomCenterX, 1.65, frontWallZ);
-        group.add(wbFrame);
-
-        const wbPlaneGeo = new THREE.PlaneGeometry(standBoardW, standBoardH);
-        const wbTex = createWhiteboardTexture(z.kelasName, palette, examTitle);
-        const wbMat = new THREE.MeshStandardMaterial({
-          map: wbTex,
-          roughness: 0.35,
-        });
-        const whiteboard = new THREE.Mesh(wbPlaneGeo, wbMat);
-        whiteboard.position.set(roomCenterX, 1.65, frontWallZ + 0.035);
-        group.add(whiteboard);
-
-        const sign = createZoneSignSprite(z.kelasName, z.seatCount, palette);
-        sign.position.set(roomCenterX, 2.85, frontWallZ);
-        group.add(sign);
+        group.add(wallClock);
       }
+
+      // Dinding Samping Kiri dengan Jendela Kaca Terang (sudut kanan tetap terbuka agar kamera jelas)
+      const leftWallX = roomCenterX - roomWidth / 2;
+      const leftWallLowerGeo = new THREE.BoxGeometry(0.16, 1.05, roomDepth);
+      const leftWallLower = new THREE.Mesh(leftWallLowerGeo, wallMat);
+      leftWallLower.position.set(leftWallX, 0.525, roomCenterZ);
+      leftWallLower.receiveShadow = true;
+      group.add(leftWallLower);
+
+      const leftWallTopGeo = new THREE.BoxGeometry(0.16, 0.45, roomDepth);
+      const leftWallTop = new THREE.Mesh(leftWallTopGeo, wallMat);
+      leftWallTop.position.set(leftWallX, 2.825, roomCenterZ);
+      group.add(leftWallTop);
+
+      // Jendela kaca sepanjang dinding kiri + pilar pembatas jendela
+      const glassPaneGeo = new THREE.BoxGeometry(0.05, 1.55, Math.max(1.2, roomDepth - 0.6));
+      const glassPane = new THREE.Mesh(glassPaneGeo, windowGlassMat);
+      glassPane.position.set(leftWallX, 1.825, roomCenterZ);
+      group.add(glassPane);
+
+      const pillarCount = Math.max(2, Math.floor(roomDepth / 2.6) + 1);
+      const pillarGeo = new THREE.BoxGeometry(0.18, 1.6, 0.16);
+      for (let pIdx = 0; pIdx < pillarCount; pIdx++) {
+        const pz =
+          roomCenterZ -
+          roomDepth / 2 +
+          0.1 +
+          (pIdx * (roomDepth - 0.2)) / Math.max(1, pillarCount - 1);
+        const pillar = new THREE.Mesh(pillarGeo, wallMat);
+        pillar.position.set(leftWallX, 1.825, pz);
+        pillar.castShadow = true;
+        group.add(pillar);
+      }
+
+      // Papan nama zona kelas di atas dinding depan
+      const sign = createZoneSignSprite(z.kelasName, z.seatCount, palette);
+      sign.position.set(roomCenterX, 3.65, frontWallZ);
+      group.add(sign);
 
       // Meja Pengawas & Kursi Pengawas di bagian depan kelas
       const proctorDeskZ = z.bounds.minZ + 0.18;
@@ -1209,23 +953,13 @@ export default function Monitoring3DScene({
 
       // Alas meja
       const topMat = isSelected
-        ? new THREE.MeshStandardMaterial({
-            color: sceneTheme === "command_dark" ? 0x1e3a8a : 0xeff6ff,
-            roughness: 0.4,
-          })
+        ? new THREE.MeshStandardMaterial({ color: 0xeff6ff, roughness: 0.4 })
         : deskTopMat;
       const top = new THREE.Mesh(deskTopGeo, topMat);
       top.position.y = 0.74;
       top.castShadow = true;
       top.receiveShadow = true;
       deskGroup.add(top);
-
-      // Sekat kaca akustik tipis di depan meja untuk tema Lab Modern Kayu
-      if (themeSpec.hasDeskGlassDivider) {
-        const glassDivider = new THREE.Mesh(deskGlassGeo, deskGlassMat);
-        glassDivider.position.set(0, 0.97, -0.4);
-        deskGroup.add(glassDivider);
-      }
 
       // 4 Kaki meja
       for (const [lx, lz] of [
@@ -1252,8 +986,7 @@ export default function Monitoring3DScene({
       const screenMat = new THREE.MeshStandardMaterial({
         color: meta.screenHex,
         emissive: meta.colorHex,
-        emissiveIntensity:
-          (seat.status === "belum" ? 0.08 : 0.45) * themeSpec.screenBoost,
+        emissiveIntensity: seat.status === "belum" ? 0.08 : 0.45,
         roughness: 0.25,
       });
       const screen = new THREE.Mesh(monitorScreenGeo, screenMat);
@@ -1303,7 +1036,7 @@ export default function Monitoring3DScene({
       const barBg = new THREE.Mesh(
         progressBgGeo,
         new THREE.MeshStandardMaterial({
-          color: themeSpec.progressBgHex,
+          color: 0xe2e8f0,
           transparent: true,
           opacity: 0.65,
         })
@@ -1316,7 +1049,7 @@ export default function Monitoring3DScene({
       const barFillMat = new THREE.MeshStandardMaterial({
         color: meta.colorHex,
         emissive: meta.colorHex,
-        emissiveIntensity: 0.28 * themeSpec.screenBoost,
+        emissiveIntensity: 0.28,
       });
       const barFill = new THREE.Mesh(barFillGeo, barFillMat);
       barFill.position.set(0.62, 0.78 + fillHeight / 2, -0.15);
@@ -1327,7 +1060,7 @@ export default function Monitoring3DScene({
         const beaconMat = new THREE.MeshStandardMaterial({
           color: 0xe11d48,
           emissive: 0xe11d48,
-          emissiveIntensity: 0.7 * Math.min(1.5, themeSpec.screenBoost),
+          emissiveIntensity: 0.7,
           transparent: true,
           opacity: 0.85,
         });
@@ -1378,7 +1111,6 @@ export default function Monitoring3DScene({
         monitorFrameGeo,
         monitorScreenGeo,
         monitorStandGeo,
-        deskGlassGeo,
         chairSeatGeo,
         chairBackGeo,
         chairLegGeo,
@@ -1402,7 +1134,6 @@ export default function Monitoring3DScene({
         wallMat,
         trimMat,
         windowGlassMat,
-        deskGlassMat,
         personAssets.whiteShirtMat,
         personAssets.idleShirtMat,
         personAssets.pantsMat,
@@ -1413,7 +1144,7 @@ export default function Monitoring3DScene({
         ...personAssets.hairMats,
       ].forEach((m) => m.dispose());
     };
-  }, [seats, zones, examTitle, sceneTheme, selectedStudentId, labelMode]);
+  }, [seats, zones, examTitle, selectedStudentId, labelMode]);
 
   // Animasi perpindahan kamera untuk preset sudut pandang
   useEffect(() => {

@@ -9,10 +9,7 @@ import {
   buildMonitoring3DSceneData,
   evaluateScheduleAlert,
   formatShortDuration,
-  MONITORING_3D_THEMES,
-  normalizeMonitoring3DTheme,
   SEAT_STATUS_META,
-  type Monitoring3DThemeId,
   type MonitoringAttemptLite,
   type MonitoringLogLite,
   type MonitoringSeatStatus,
@@ -35,15 +32,12 @@ import {
   Layers,
   Maximize2,
   Minimize2,
-  Palette,
   RefreshCw,
   Search,
   Table2,
   Volume2,
   VolumeX,
 } from "lucide-react";
-
-const THEME_STORAGE_KEY = "cbt_monitoring_3d_theme";
 
 const Monitoring3DScene = dynamic(
   () => import("@/components/admin/Monitoring3DScene"),
@@ -100,28 +94,8 @@ export default function AdminMonitoring3DPage() {
 
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [isTheaterMode, setIsTheaterMode] = useState(false);
-  const [sceneTheme, setSceneTheme] = useState<Monitoring3DThemeId>("kelas");
   const [tokenCopied, setTokenCopied] = useState(false);
   const [bannerToast, setBannerToast] = useState<string>("");
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (saved) setSceneTheme(normalizeMonitoring3DTheme(saved));
-    } catch {
-      // abaikan jika localStorage dibatasi
-    }
-  }, []);
-
-  function handleChangeSceneTheme(nextValue: string) {
-    const normalized = normalizeMonitoring3DTheme(nextValue);
-    setSceneTheme(normalized);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, normalized);
-    } catch {
-      // abaikan jika localStorage dibatasi
-    }
-  }
 
   // Tracking notifikasi suara agar hanya berbunyi 1x per kejadian (tidak spam)
   const notifiedPreStartRef = useRef<Set<string>>(new Set());
@@ -819,26 +793,6 @@ export default function AdminMonitoring3DPage() {
               <span>Denah</span>
             </button>
 
-            <label
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
-              title="Pilih tema suasana ruang 3D"
-            >
-              <Palette className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="sr-only">Tema Ruang 3D</span>
-              <select
-                value={sceneTheme}
-                onChange={(e) => handleChangeSceneTheme(e.target.value)}
-                aria-label="Tema ruang 3D"
-                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer pr-1"
-              >
-                {MONITORING_3D_THEMES.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
             <button
               type="button"
               onClick={() =>
@@ -868,18 +822,11 @@ export default function AdminMonitoring3DPage() {
       </div>
 
       {/* Area Utama 3D + Strip Status Interaktif + Drawer Aksi Siswa */}
-      <div
-        className={`relative flex-1 min-h-[420px] rounded-2xl border overflow-hidden shadow-xs ${
-          sceneTheme === "command_dark"
-            ? "border-slate-700 bg-slate-950"
-            : "border-slate-200 cbt-canvas"
-        }`}
-      >
+      <div className="relative flex-1 min-h-[420px] rounded-2xl border border-slate-200 cbt-canvas overflow-hidden shadow-xs">
         <Monitoring3DScene
           seats={sceneData.seats}
           zones={sceneData.zones}
           examTitle={selectedExam?.judul}
-          sceneTheme={sceneTheme}
           selectedStudentId={selectedStudentId}
           labelMode={labelMode}
           cameraPreset={cameraPreset}
