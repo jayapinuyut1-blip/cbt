@@ -34,6 +34,35 @@ const STATUS_BADGE_HEX: Record<MonitoringSeatStatus, string> = {
 const SKIN_TONES = [0xf1c27d, 0xe0ac69, 0xc68642, 0xffdbac];
 const HAIR_TONES = [0x1e293b, 0x27272a, 0x3f2e21, 0x0f172a];
 
+interface ThemePalette3D {
+  canvasHex: string;
+  primaryHex: string;
+  goldHex: string;
+  accentHex: string;
+}
+
+function readActiveCbtPalette(): ThemePalette3D {
+  if (typeof window === "undefined") {
+    return {
+      canvasHex: "#f4f6fb",
+      primaryHex: "#0f2b5b",
+      goldHex: "#eab308",
+      accentHex: "#1e3a8a",
+    };
+  }
+  const styles = getComputedStyle(document.documentElement);
+  const pick = (name: string, fallback: string) => {
+    const val = styles.getPropertyValue(name).trim();
+    return /^#[0-9a-fA-F]{3,8}$/.test(val) ? val : fallback;
+  };
+  return {
+    canvasHex: pick("--cbt-bg", "#f4f6fb"),
+    primaryHex: pick("--cbt-exam-top", "#0f2b5b"),
+    goldHex: pick("--cbt-header-accent", "#eab308"),
+    accentHex: pick("--cbt-accent", "#1e3a8a"),
+  };
+}
+
 function createTextSprite(
   title: string,
   subtitle: string,
@@ -84,24 +113,28 @@ function createTextSprite(
     depthTest: false,
   });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(2.35, 0.68, 1);
+  sprite.scale.set(1.98, 0.56, 1);
   sprite.renderOrder = highlighted ? 20 : 10;
   return sprite;
 }
 
-function createZoneSignSprite(kelasName: string, count: number): THREE.Sprite {
+function createZoneSignSprite(
+  kelasName: string,
+  count: number,
+  palette: ThemePalette3D
+): THREE.Sprite {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 96;
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    ctx.fillStyle = "#0f2b5b";
+    ctx.fillStyle = palette.primaryHex;
     ctx.beginPath();
     ctx.roundRect(8, 8, 496, 80, 18);
     ctx.fill();
 
-    ctx.strokeStyle = "#eab308";
+    ctx.strokeStyle = palette.goldHex;
     ctx.lineWidth = 4;
     ctx.stroke();
 
@@ -124,6 +157,7 @@ function createZoneSignSprite(kelasName: string, count: number): THREE.Sprite {
 
 function createWhiteboardTexture(
   kelasName: string,
+  palette: ThemePalette3D,
   examTitle?: string
 ): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -135,13 +169,13 @@ function createWhiteboardTexture(
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Garis aksen atas papan tulis
-    ctx.fillStyle = "#0f2b5b";
+    // Garis aksen atas papan tulis mengikuti tema CBT aktif
+    ctx.fillStyle = palette.primaryHex;
     ctx.fillRect(0, 0, canvas.width, 28);
-    ctx.fillStyle = "#eab308";
+    ctx.fillStyle = palette.goldHex;
     ctx.fillRect(0, 28, canvas.width, 6);
 
-    ctx.fillStyle = "#1e3a8a";
+    ctx.fillStyle = palette.accentHex;
     ctx.font = "700 24px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("RUANG UJIAN CBT SMKN 3 KOTAMOBAGU", 320, 82);
@@ -160,7 +194,7 @@ function createWhiteboardTexture(
       ctx.fillText(eLabel, 320, 178);
     }
 
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = "#475569";
     ctx.font = "500 18px system-ui, -apple-system, sans-serif";
     ctx.fillText("Harap tenang dan kerjakan secara mandiri", 320, 228);
   }
@@ -208,17 +242,17 @@ function createClockTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createProctorTagSprite(): THREE.Sprite {
+function createProctorTagSprite(palette: ThemePalette3D): THREE.Sprite {
   const canvas = document.createElement("canvas");
   canvas.width = 240;
   canvas.height = 68;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    ctx.fillStyle = "#0f2b5b";
+    ctx.fillStyle = palette.primaryHex;
     ctx.beginPath();
     ctx.roundRect(8, 8, 224, 52, 14);
     ctx.fill();
-    ctx.strokeStyle = "#eab308";
+    ctx.strokeStyle = palette.goldHex;
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
@@ -480,9 +514,11 @@ export default function Monitoring3DScene({
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
+    const palette = readActiveCbtPalette();
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf1f5f9);
-    scene.fog = new THREE.Fog(0xf1f5f9, 48, 110);
+    const bgColor = new THREE.Color(palette.canvasHex);
+    scene.background = bgColor;
+    scene.fog = new THREE.Fog(bgColor, 48, 110);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
@@ -666,6 +702,12 @@ export default function Monitoring3DScene({
 
     hitMeshesRef.current = [];
     seatPositionsRef.current = new Map();
+    const palette = readActiveCbtPalette();
+    if (sceneRef.current) {
+      const bgColor = new THREE.Color(palette.canvasHex);
+      sceneRef.current.background = bgColor;
+      sceneRef.current.fog = new THREE.Fog(bgColor, 48, 110);
+    }
 
     // Geometri bersama meja, kursi, dan monitor
     const deskTopGeo = new THREE.BoxGeometry(1.5, 0.08, 0.85);
@@ -691,9 +733,15 @@ export default function Monitoring3DScene({
       whiteShirtMat: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 }),
       idleShirtMat: new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.8 }),
       pantsMat: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 }),
-      proctorBlazerMat: new THREE.MeshStandardMaterial({ color: 0x0f2b5b, roughness: 0.55 }),
+      proctorBlazerMat: new THREE.MeshStandardMaterial({
+        color: new THREE.Color(palette.primaryHex),
+        roughness: 0.55,
+      }),
       proctorPantsMat: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }),
-      clipboardMat: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.4 }),
+      clipboardMat: new THREE.MeshStandardMaterial({
+        color: new THREE.Color(palette.goldHex),
+        roughness: 0.4,
+      }),
       skinMats: SKIN_TONES.map(
         (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 })
       ),
@@ -719,7 +767,7 @@ export default function Monitoring3DScene({
       roughness: 0.7,
     });
     const selectRingMat = new THREE.MeshBasicMaterial({
-      color: 0x0f2b5b,
+      color: new THREE.Color(palette.primaryHex),
       side: THREE.DoubleSide,
     });
 
@@ -788,7 +836,7 @@ export default function Monitoring3DScene({
       group.add(wbFrame);
 
       const wbPlaneGeo = new THREE.PlaneGeometry(wbWidth, wbHeight);
-      const wbTex = createWhiteboardTexture(z.kelasName, examTitle);
+      const wbTex = createWhiteboardTexture(z.kelasName, palette, examTitle);
       const wbMat = new THREE.MeshStandardMaterial({
         map: wbTex,
         roughness: 0.35,
@@ -847,7 +895,7 @@ export default function Monitoring3DScene({
       }
 
       // Papan nama zona kelas di atas dinding depan
-      const sign = createZoneSignSprite(z.kelasName, z.seatCount);
+      const sign = createZoneSignSprite(z.kelasName, z.seatCount, palette);
       sign.position.set(roomCenterX, 3.65, frontWallZ);
       group.add(sign);
 
@@ -855,7 +903,10 @@ export default function Monitoring3DScene({
       const proctorDeskZ = z.bounds.minZ + 0.18;
       const proctorDesk = new THREE.Mesh(
         deskTopGeo,
-        new THREE.MeshStandardMaterial({ color: 0x0f2b5b, roughness: 0.45 })
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color(palette.primaryHex),
+          roughness: 0.45,
+        })
       );
       proctorDesk.position.set(roomCenterX, 0.76, proctorDeskZ);
       proctorDesk.scale.set(1.3, 1, 0.88);
@@ -882,7 +933,7 @@ export default function Monitoring3DScene({
       proctorPerson.position.set(roomCenterX, 0.04, proctorDeskZ - 0.58);
       group.add(proctorPerson);
 
-      const proctorTag = createProctorTagSprite();
+      const proctorTag = createProctorTagSprite(palette);
       proctorTag.position.set(roomCenterX, 2.05, proctorDeskZ - 0.58);
       group.add(proctorTag);
     }

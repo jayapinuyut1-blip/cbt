@@ -110,6 +110,20 @@ export default function AdminMonitoring3DPage() {
     return () => clearInterval(id);
   }, []);
 
+  // Aksesibilitas keyboard (R-39): Escape menutup panel siswa atau keluar mode Proyektor
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (selectedStudentId) {
+        setSelectedStudentId(null);
+      } else if (isTheaterMode) {
+        setIsTheaterMode(false);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedStudentId, isTheaterMode]);
+
   // Muat daftar ujian, kelas, dan jadwal ujian
   useEffect(() => {
     Promise.all([
@@ -446,6 +460,14 @@ export default function AdminMonitoring3DPage() {
     setAlertCycleIdx((i) => i + 1);
   }
 
+  function handleCycleStatus(st: MonitoringSeatStatus) {
+    const matches = sceneData.seats.filter((s) => s.status === st);
+    if (matches.length === 0) return;
+    const currIdx = matches.findIndex((s) => s.student.id === selectedStudentId);
+    const nextSeat = matches[(currIdx + 1) % matches.length];
+    focusStudent(nextSeat.student.id);
+  }
+
   function handleToggleSound() {
     if (!soundEnabled) {
       const ok = unlockAndTestProctorAudio();
@@ -494,7 +516,7 @@ export default function AdminMonitoring3DPage() {
     <div
       className={
         isTheaterMode
-          ? "fixed inset-0 z-50 bg-[#f4f6fb] p-3 sm:p-4 flex flex-col gap-3"
+          ? "fixed inset-0 z-50 cbt-canvas p-3 sm:p-4 flex flex-col gap-3"
           : "flex flex-col gap-3 h-[calc(100dvh-5.5rem)] min-h-[620px]"
       }
     >
@@ -608,7 +630,11 @@ export default function AdminMonitoring3DPage() {
             <button
               type="button"
               onClick={handleToggleSound}
-              className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              aria-pressed={soundEnabled}
+              aria-label={
+                soundEnabled ? "Matikan suara pengawas" : "Aktifkan suara pengawas"
+              }
+              className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                 soundEnabled
                   ? "bg-emerald-50 border-emerald-300 text-emerald-800"
                   : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
@@ -628,7 +654,13 @@ export default function AdminMonitoring3DPage() {
             <button
               type="button"
               onClick={() => setIsTheaterMode((v) => !v)}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+              aria-pressed={isTheaterMode}
+              aria-label={
+                isTheaterMode
+                  ? "Keluar mode proyektor layar penuh"
+                  : "Buka mode layar penuh proyektor"
+              }
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
               title={
                 isTheaterMode
                   ? "Keluar mode proyektor layar penuh"
@@ -647,7 +679,7 @@ export default function AdminMonitoring3DPage() {
 
             <Link
               href="/admin/monitoring"
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-1.5 rounded-xl cbt-btn-primary text-xs font-semibold"
             >
               <Table2 className="w-4 h-4" aria-hidden="true" />
               <span>Mode Tabel</span>
@@ -766,6 +798,7 @@ export default function AdminMonitoring3DPage() {
               onClick={() =>
                 setLabelMode((m) => (m === "all" ? "selected" : "all"))
               }
+              aria-pressed={labelMode === "all"}
               className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
               title="Ubah tampilan label nama di atas meja 3D"
             >
@@ -788,8 +821,8 @@ export default function AdminMonitoring3DPage() {
         </div>
       </div>
 
-      {/* Area Utama 3D + HUD Legenda + Drawer Aksi Siswa */}
-      <div className="relative flex-1 min-h-[420px] rounded-2xl border border-slate-200 bg-[#f4f6fb] overflow-hidden shadow-xs">
+      {/* Area Utama 3D + Strip Status Interaktif + Drawer Aksi Siswa */}
+      <div className="relative flex-1 min-h-[420px] rounded-2xl border border-slate-200 cbt-canvas overflow-hidden shadow-xs">
         <Monitoring3DScene
           seats={sceneData.seats}
           zones={sceneData.zones}
@@ -801,20 +834,47 @@ export default function AdminMonitoring3DPage() {
           onSelectStudent={setSelectedStudentId}
         />
 
-        {/* Chip Ringkasan Status Real-Time di Pojok Kiri Atas Kanvas */}
-        <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap gap-1.5 max-w-[calc(100%-1.5rem)]">
+        {/* Strip Status Tunggal Interaktif (klik status untuk menyorot siswa di peta 3D) */}
+        <div
+          role="region"
+          aria-label="Ringkasan status peserta"
+          className="absolute top-3 left-3 right-3 sm:right-auto bg-white/95 border border-slate-200 rounded-xl shadow-xs px-2 py-1.5 flex flex-wrap items-center gap-1 sm:gap-1.5"
+        >
           {(
-            ["mengerjakan", "idle", "terkunci", "selesai", "belum"] as MonitoringSeatStatus[]
-          ).map((st) => {
+            [
+              { st: "mengerjakan", dot: "bg-blue-600" },
+              { st: "idle", dot: "bg-amber-600" },
+              { st: "terkunci", dot: "bg-rose-600" },
+              { st: "selesai", dot: "bg-emerald-600" },
+              { st: "belum", dot: "bg-slate-400" },
+            ] as Array<{ st: MonitoringSeatStatus; dot: string }>
+          ).map(({ st, dot }) => {
             const meta = SEAT_STATUS_META[st];
+            const count = sceneData.counts[st];
             return (
-              <span
+              <button
                 key={st}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold shadow-2xs ${meta.badgeBg} ${meta.badgeText}`}
+                type="button"
+                disabled={count === 0}
+                onClick={() => handleCycleStatus(st)}
+                title={
+                  count > 0
+                    ? `Sorot peserta berstatus ${meta.label}`
+                    : `Tidak ada peserta ${meta.label}`
+                }
+                className={`inline-flex items-center gap-1.5 min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
+                  count > 0
+                    ? "hover:bg-slate-100 text-slate-800 cursor-pointer"
+                    : "text-slate-500 cursor-default"
+                }`}
               >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${dot}`}
+                  aria-hidden="true"
+                />
                 <span>{meta.label}:</span>
-                <span>{sceneData.counts[st]}</span>
-              </span>
+                <strong className="text-slate-900">{count}</strong>
+              </button>
             );
           })}
         </div>

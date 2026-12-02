@@ -80,7 +80,7 @@ export default function MonitoringActionDrawer({
           type="button"
           onClick={onClose}
           aria-label="Tutup panel peserta"
-          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
