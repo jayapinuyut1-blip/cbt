@@ -9,6 +9,10 @@
   color-scheme: light;
   --cbt-bg: #f4f6fb;
   --cbt-text: #0f172a;
+  --cbt-surface: #ffffff;
+  --cbt-surface-subtle: #f8fafc;
+  --cbt-border: #e2e8f0;
+  --cbt-muted: #475569;
   --cbt-accent: #1e3a8a;
   --cbt-accent-soft: #eef2ff;
   --cbt-gold: #eab308;
@@ -52,6 +56,10 @@
   color-scheme: light;
   --cbt-bg: #f8fafc;
   --cbt-text: #0f172a;
+  --cbt-surface: #ffffff;
+  --cbt-surface-subtle: #f1f5f9;
+  --cbt-border: #cbd5e1;
+  --cbt-muted: #475569;
   --cbt-accent: #2563eb;
   --cbt-accent-soft: #eff6ff;
   --cbt-gold: #38bdf8;
@@ -95,6 +103,10 @@
   color-scheme: light;
   --cbt-bg: #f1f5fd;
   --cbt-text: #0f172a;
+  --cbt-surface: #ffffff;
+  --cbt-surface-subtle: #f5f9ff;
+  --cbt-border: #dbeafe;
+  --cbt-muted: #475569;
   --cbt-accent: #1d4ed8;
   --cbt-accent-soft: #eff6ff;
   --cbt-gold: #0284c7;
@@ -136,6 +148,10 @@
   color-scheme: light;
   --cbt-bg: #faf8f4;
   --cbt-text: #1c1917;
+  --cbt-surface: #fffdf9;
+  --cbt-surface-subtle: #f5f2eb;
+  --cbt-border: #e7e5e0;
+  --cbt-muted: #57534e;
   --cbt-accent: #047857;
   --cbt-accent-soft: #ecfdf5;
   --cbt-gold: #d97706;
@@ -187,6 +203,18 @@ body {
 /* Helper Kelas Tema */
 .cbt-canvas {
   background-color: var(--cbt-bg);
+  color: var(--cbt-text);
+}
+
+.cbt-surface {
+  background-color: var(--cbt-surface);
+  border-color: var(--cbt-border);
+  color: var(--cbt-text);
+}
+
+.cbt-surface-subtle {
+  background-color: var(--cbt-surface-subtle);
+  border-color: var(--cbt-border);
   color: var(--cbt-text);
 }
 

@@ -47,29 +47,37 @@ const SKIN_TONES = [0xf1c27d, 0xe0ac69, 0xc68642, 0xffdbac];
 const HAIR_TONES = [0x1c1917, 0x27272a, 0x3b2a1e, 0x0f172a];
 
 interface ThemePalette3D {
+  themeId: string;
   canvasHex: string;
   primaryHex: string;
   goldHex: string;
   accentHex: string;
+  accentSoftHex: string;
 }
 
 function readActiveCbtPalette(): ThemePalette3D {
   if (typeof window === "undefined") {
     return {
+      themeId: "navy-gold",
       canvasHex: "#dce8f4",
-      primaryHex: "#1e3a8a",
-      goldHex: "#d97706",
-      accentHex: "#2563eb",
+      primaryHex: "#0f2b5b",
+      goldHex: "#eab308",
+      accentHex: "#1e3a8a",
+      accentSoftHex: "#eef2ff",
     };
   }
-  const styles = getComputedStyle(document.documentElement);
+  const root = document.documentElement;
+  const themeId = root.dataset.theme || "navy-gold";
+  const styles = getComputedStyle(root);
   const readVar = (name: string, fallback: string) =>
     styles.getPropertyValue(name).trim() || fallback;
   return {
-    canvasHex: "#dce8f4",
-    primaryHex: readVar("--cbt-exam-top", "#1e3a8a"),
-    goldHex: readVar("--cbt-header-accent", "#d97706"),
-    accentHex: readVar("--cbt-accent", "#2563eb"),
+    themeId,
+    canvasHex: themeId === "warm-paper" ? "#eae4d8" : "#dce8f4",
+    primaryHex: readVar("--cbt-exam-top", "#0f2b5b"),
+    goldHex: readVar("--cbt-header-accent", "#eab308"),
+    accentHex: readVar("--cbt-accent", "#1e3a8a"),
+    accentSoftHex: readVar("--cbt-accent-soft", "#eef2ff"),
   };
 }
 
@@ -342,7 +350,8 @@ function createTextSprite(
   title: string,
   subtitle: string,
   badgeHex: string,
-  highlighted: boolean
+  highlighted: boolean,
+  palette: ThemePalette3D
 ): THREE.Sprite {
   const canvas = document.createElement("canvas");
   canvas.width = 320;
@@ -350,8 +359,10 @@ function createTextSprite(
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    ctx.fillStyle = highlighted ? "#eff6ff" : "rgba(255, 255, 255, 0.96)";
-    ctx.strokeStyle = highlighted ? "#1d4ed8" : "#cbd5e1";
+    ctx.fillStyle = highlighted
+      ? palette.accentSoftHex
+      : "rgba(255, 255, 255, 0.96)";
+    ctx.strokeStyle = highlighted ? palette.accentHex : "#cbd5e1";
     ctx.lineWidth = highlighted ? 5 : 2.5;
     ctx.beginPath();
     ctx.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 16);
@@ -1096,11 +1107,36 @@ export default function Monitoring3DScene({
 }: Monitoring3DSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
+  const [themeRevision, setThemeRevision] = useState(0);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const dynamicGroupRef = useRef<THREE.Group | null>(null);
   const ceilingGroupRef = useRef<THREE.Group | null>(null);
   const proctorAgentsRef = useRef<Map<string, ProctorRuntimeState>>(new Map());
+  const reducedMotionRef = useRef(false);
+
+  // Sinkronisasi langsung ketika tema CBT (data-theme) berubah di documentElement
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    reducedMotionRef.current = mq.matches;
+    const onMqChange = (e: MediaQueryListEvent) => {
+      reducedMotionRef.current = e.matches;
+    };
+    mq.addEventListener("change", onMqChange);
+
+    const observer = new MutationObserver(() => {
+      setThemeRevision((v) => v + 1);
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    return () => {
+      mq.removeEventListener("change", onMqChange);
+      observer.disconnect();
+    };
+  }, []);
   const hallMetricsRef = useRef({
     centerX: 0,
     centerZ: 0,
@@ -1273,13 +1309,19 @@ export default function Monitoring3DScene({
       const wallNow = Date.now();
 
       if (cameraAnimRef.current.active) {
-        camera.position.lerp(cameraAnimRef.current.targetPos, 0.11);
-        controls.target.lerp(cameraAnimRef.current.targetLook, 0.11);
-        if (
-          camera.position.distanceTo(cameraAnimRef.current.targetPos) < 0.08 &&
-          controls.target.distanceTo(cameraAnimRef.current.targetLook) < 0.08
-        ) {
+        if (reducedMotionRef.current) {
+          camera.position.copy(cameraAnimRef.current.targetPos);
+          controls.target.copy(cameraAnimRef.current.targetLook);
           cameraAnimRef.current.active = false;
+        } else {
+          camera.position.lerp(cameraAnimRef.current.targetPos, 0.11);
+          controls.target.lerp(cameraAnimRef.current.targetLook, 0.11);
+          if (
+            camera.position.distanceTo(cameraAnimRef.current.targetPos) < 0.08 &&
+            controls.target.distanceTo(cameraAnimRef.current.targetLook) < 0.08
+          ) {
+            cameraAnimRef.current.active = false;
+          }
         }
       }
 
@@ -1381,8 +1423,10 @@ export default function Monitoring3DScene({
             0.1,
             agent.activeAlert.seatZ
           );
-          const pulseScale = 1 + Math.sin(perfNow * 0.005) * 0.05;
-          rig.inspectRing.scale.setScalar(pulseScale);
+          const ringScale = reducedMotionRef.current
+            ? 1
+            : 1 + Math.sin(perfNow * 0.005) * 0.04;
+          rig.inspectRing.scale.setScalar(ringScale);
           const ringMat = rig.inspectRing.material as THREE.MeshBasicMaterial;
           ringMat.color.setHex(
             agent.activeAlert.priority === "terkunci" ? 0xe11d48 : 0xd97706
@@ -1476,6 +1520,11 @@ export default function Monitoring3DScene({
 
     const palette = readActiveCbtPalette();
     const asnUniform = getAsnProctorUniform(new Date());
+    if (sceneRef.current) {
+      const nextSky = new THREE.Color(palette.canvasHex);
+      sceneRef.current.background = nextSky;
+      sceneRef.current.fog = new THREE.Fog(nextSky, 55, 130);
+    }
 
     // Hitung ukuran gedung aula utama yang melingkupi semua zona kelas
     let minX = -6;
@@ -2114,7 +2163,10 @@ export default function Monitoring3DScene({
 
       // Alas meja kayu
       const topMat = isSelected
-        ? new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.4 })
+        ? new THREE.MeshStandardMaterial({
+            color: new THREE.Color(palette.accentSoftHex),
+            roughness: 0.4,
+          })
         : deskTopMat;
       const top = new THREE.Mesh(deskTopGeo, topMat);
       top.position.y = 0.74;
@@ -2254,7 +2306,8 @@ export default function Monitoring3DScene({
           firstTwoWords,
           subText,
           STATUS_BADGE_HEX[seat.status],
-          isSelected
+          isSelected,
+          palette
         );
         label.position.set(0, 2.18, 0.1);
         deskGroup.add(label);
@@ -2340,7 +2393,7 @@ export default function Monitoring3DScene({
         ...personAssets.hairMats,
       ].forEach((m) => m.dispose());
     };
-  }, [seats, zones, examTitle, selectedStudentId, labelMode]);
+  }, [seats, zones, examTitle, selectedStudentId, labelMode, themeRevision]);
 
   // Animasi perpindahan kamera untuk preset sudut pandang
   useEffect(() => {

@@ -46,9 +46,15 @@ const Monitoring3DScene = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-full flex flex-col items-center justify-center bg-slate-50 text-slate-600 text-sm gap-2">
-        <Box className="w-8 h-8 animate-spin text-blue-600" aria-hidden="true" />
-        <span>Menyiapkan ruang ujian 3D...</span>
+      <div className="w-full h-full flex flex-col items-center justify-center cbt-canvas text-sm gap-2">
+        <Box
+          className="w-8 h-8 animate-spin"
+          style={{ color: "var(--cbt-accent)" }}
+          aria-hidden="true"
+        />
+        <span style={{ color: "var(--cbt-muted)" }}>
+          Menyiapkan ruang ujian 3D...
+        </span>
       </div>
     ),
   }
@@ -95,10 +101,12 @@ export default function AdminMonitoring3DPage() {
   const [alertCycleIdx, setAlertCycleIdx] = useState(0);
 
   const [soundEnabled, setSoundEnabled] = useState(false);
-  const [isTheaterMode, setIsTheaterMode] = useState(false);
+  const [is3DFullscreen, setIs3DFullscreen] = useState(false);
   const [patrolTriggerSeq, setPatrolTriggerSeq] = useState(0);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [bannerToast, setBannerToast] = useState<string>("");
+
+  const canvasStageRef = useRef<HTMLDivElement | null>(null);
 
   const todayDayKey = new Date(nowMs).toDateString();
   const todayAsnUniform = useMemo(
@@ -113,25 +121,81 @@ export default function AdminMonitoring3DPage() {
   const prevLockedIdsRef = useRef<Set<string> | null>(null);
   const prevAllDoneRef = useRef<boolean>(false);
 
+  const exit3DFullscreen = useCallback(() => {
+    if (typeof document !== "undefined" && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setIs3DFullscreen(false);
+  }, []);
+
+  const toggle3DFullscreen = useCallback(async () => {
+    if (is3DFullscreen) {
+      exit3DFullscreen();
+      return;
+    }
+    setIs3DFullscreen(true);
+    const el = canvasStageRef.current;
+    if (el && typeof el.requestFullscreen === "function") {
+      try {
+        await el.requestFullscreen();
+      } catch {
+        // Fallback CSS fullscreen tetap aktif bila browser membatasi Fullscreen API
+      }
+    }
+  }, [is3DFullscreen, exit3DFullscreen]);
+
+  const triggerManualPatrol = useCallback(() => {
+    setPatrolTriggerSeq((s) => s + 1);
+    setBannerToast("Pengawas mulai berkeliling mengecek ruangan...");
+    setTimeout(() => setBannerToast(""), 3500);
+  }, []);
+
   // Detik berjalan untuk countdown jadwal T-1 menit & status idle meja
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  // Aksesibilitas keyboard (R-39): Escape menutup panel siswa atau keluar mode Proyektor
+  // Sinkronisasi keluar mode Layar Penuh saat user menekan tombol Esc bawaan browser
+  useEffect(() => {
+    function handleFullscreenChange() {
+      if (!document.fullscreenElement) {
+        setIs3DFullscreen(false);
+      }
+    }
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () =>
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  // Aksesibilitas keyboard (R-32, R-39): Escape menutup panel siswa / keluar layar penuh, F toggle Layar Penuh 3D
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
-      if (selectedStudentId) {
-        setSelectedStudentId(null);
-      } else if (isTheaterMode) {
-        setIsTheaterMode(false);
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      if (e.key === "Escape") {
+        if (selectedStudentId) {
+          setSelectedStudentId(null);
+        } else if (is3DFullscreen) {
+          exit3DFullscreen();
+        }
+        return;
+      }
+
+      if (!isTyping && (e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        toggle3DFullscreen();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedStudentId, isTheaterMode]);
+  }, [selectedStudentId, is3DFullscreen, exit3DFullscreen, toggle3DFullscreen]);
 
   // Muat daftar ujian, kelas, dan jadwal ujian
   useEffect(() => {
@@ -522,13 +586,7 @@ export default function AdminMonitoring3DPage() {
   }
 
   return (
-    <div
-      className={
-        isTheaterMode
-          ? "fixed inset-0 z-50 cbt-canvas p-3 sm:p-4 flex flex-col gap-3"
-          : "flex flex-col gap-3 h-[calc(100dvh-5.5rem)] min-h-[620px]"
-      }
-    >
+    <div className="flex flex-col gap-3 h-[calc(100dvh-5.5rem)] min-h-[620px]">
       {/* Banner Notifikasi Jadwal: T-1 Menit / Ujian Live / 5 Menit Menjelang Selesai */}
       {scheduleAlert &&
         (scheduleAlert.phase === "pre_start" ||
@@ -541,7 +599,7 @@ export default function AdminMonitoring3DPage() {
                 ? "bg-amber-50 border-amber-300 text-amber-950"
                 : scheduleAlert.phase === "closing_soon"
                 ? "bg-rose-50 border-rose-300 text-rose-950"
-                : "bg-white border-slate-200 text-slate-800"
+                : "cbt-surface"
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
@@ -613,7 +671,7 @@ export default function AdminMonitoring3DPage() {
       )}
 
       {/* HUD Kontrol Atas */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-col gap-2.5 shrink-0">
+      <div className="cbt-surface rounded-2xl border p-3 flex flex-col gap-2.5 shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
@@ -626,12 +684,15 @@ export default function AdminMonitoring3DPage() {
               <Box className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+              <h1 className="text-base sm:text-lg font-bold truncate">
                 Live 3D Monitoring Ujian
               </h1>
-              <p className="text-[11px] text-slate-600 hidden sm:block">
+              <p
+                className="text-[11px] hidden sm:block"
+                style={{ color: "var(--cbt-muted)" }}
+              >
                 Ketuk meja siswa di ruang kelas 3D untuk memeriksa jawaban & aksi pengawas.{" "}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold" style={{ color: "var(--cbt-text)" }}>
                   Pengawas ({todayAsnUniform.dayName}): {todayAsnUniform.label}
                 </span>
               </p>
@@ -649,7 +710,7 @@ export default function AdminMonitoring3DPage() {
               className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                 soundEnabled
                   ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                  : "cbt-surface-subtle hover:opacity-90"
               }`}
               title="Aktifkan/matikan notifikasi suara pengawas"
             >
@@ -665,28 +726,22 @@ export default function AdminMonitoring3DPage() {
 
             <button
               type="button"
-              onClick={() => setIsTheaterMode((v) => !v)}
-              aria-pressed={isTheaterMode}
+              onClick={toggle3DFullscreen}
+              aria-pressed={is3DFullscreen}
               aria-label={
-                isTheaterMode
-                  ? "Keluar mode proyektor layar penuh"
-                  : "Buka mode layar penuh proyektor"
+                is3DFullscreen
+                  ? "Keluar mode layar penuh 3D"
+                  : "Buka mode layar penuh 3D (tekan F)"
               }
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
-              title={
-                isTheaterMode
-                  ? "Keluar mode proyektor layar penuh"
-                  : "Buka mode layar penuh proyektor/TV"
-              }
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface-subtle hover:opacity-90 border text-xs font-semibold cursor-pointer"
+              title="Buka ruang kelas 3D dalam mode layar penuh (pintasan: F)"
             >
-              {isTheaterMode ? (
+              {is3DFullscreen ? (
                 <Minimize2 className="w-4 h-4" aria-hidden="true" />
               ) : (
                 <Maximize2 className="w-4 h-4" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">
-                {isTheaterMode ? "Normal" : "Proyektor"}
-              </span>
+              <span className="hidden sm:inline">Layar Penuh 3D</span>
             </button>
 
             <Link
@@ -709,7 +764,7 @@ export default function AdminMonitoring3DPage() {
                 setSelectedStudentId(null);
               }}
               aria-label="Pilih ujian"
-              className="w-full sm:flex-1 sm:min-w-[220px] min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white"
+              className="w-full sm:flex-1 sm:min-w-[220px] min-h-[44px] px-3 py-1.5 rounded-xl border text-xs sm:text-sm cbt-surface"
             >
               <option value="">-- Pilih Ujian --</option>
               {exams.map((ex) => (
@@ -726,7 +781,7 @@ export default function AdminMonitoring3DPage() {
                 setSelectedStudentId(null);
               }}
               aria-label="Filter kelas"
-              className="w-full sm:w-48 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white"
+              className="w-full sm:w-48 min-h-[44px] px-3 py-1.5 rounded-xl border text-xs sm:text-sm cbt-surface"
             >
               <option value="">Semua Kelas</option>
               {classes.map((c) => (
@@ -747,21 +802,25 @@ export default function AdminMonitoring3DPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari siswa di peta 3D..."
-                className="w-full min-h-[40px] pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white"
+                aria-label="Cari nama siswa di ruang 3D"
+                className="w-full min-h-[44px] pl-9 pr-3 py-1.5 rounded-xl border text-xs sm:text-sm cbt-surface"
               />
               {searchResults.length > 0 && (
-                <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 overflow-hidden">
+                <div className="absolute left-0 right-0 top-full mt-1 cbt-surface border rounded-xl shadow-lg z-30 overflow-hidden">
                   {searchResults.map((s) => (
                     <button
                       key={s.student.id}
                       type="button"
                       onClick={() => focusStudent(s.student.id)}
-                      className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex items-center justify-between gap-2 border-b last:border-b-0 border-slate-100 cursor-pointer"
+                      className="w-full text-left px-3 py-2.5 text-xs hover:bg-slate-50 flex items-center justify-between gap-2 border-b last:border-b-0 border-slate-100 cursor-pointer"
                     >
-                      <span className="font-semibold text-slate-900 truncate">
+                      <span className="font-semibold truncate">
                         {s.student.nama}
                       </span>
-                      <span className="text-[11px] text-slate-600 shrink-0">
+                      <span
+                        className="text-[11px] shrink-0"
+                        style={{ color: "var(--cbt-muted)" }}
+                      >
                         {SEAT_STATUS_META[s.status].label}
                       </span>
                     </button>
@@ -776,7 +835,7 @@ export default function AdminMonitoring3DPage() {
               type="button"
               onClick={handleCycleAlert}
               disabled={alertSeats.length === 0}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-45 border border-rose-200 text-rose-800 text-xs font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-45 border border-rose-200 text-rose-800 text-xs font-bold cursor-pointer"
               title="Lompat kamera ke siswa terkunci atau idle > 3 menit"
             >
               <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -788,7 +847,21 @@ export default function AdminMonitoring3DPage() {
               onClick={() =>
                 setCameraPreset((p) => ({ kind: "isometric", seq: p.seq + 1 }))
               }
-              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+              aria-pressed={cameraPreset.kind === "isometric"}
+              className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition"
+              style={
+                cameraPreset.kind === "isometric"
+                  ? {
+                      backgroundColor: "var(--cbt-accent-soft)",
+                      color: "var(--cbt-accent)",
+                      borderColor: "var(--cbt-nav-active-ring)",
+                    }
+                  : {
+                      backgroundColor: "var(--cbt-surface-subtle)",
+                      color: "var(--cbt-text)",
+                      borderColor: "var(--cbt-border)",
+                    }
+              }
               title="Sudut pandang di dalam ruang kelas"
             >
               <Compass className="w-3.5 h-3.5" aria-hidden="true" />
@@ -800,7 +873,21 @@ export default function AdminMonitoring3DPage() {
               onClick={() =>
                 setCameraPreset((p) => ({ kind: "top", seq: p.seq + 1 }))
               }
-              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+              aria-pressed={cameraPreset.kind === "top"}
+              className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition"
+              style={
+                cameraPreset.kind === "top"
+                  ? {
+                      backgroundColor: "var(--cbt-accent-soft)",
+                      color: "var(--cbt-accent)",
+                      borderColor: "var(--cbt-nav-active-ring)",
+                    }
+                  : {
+                      backgroundColor: "var(--cbt-surface-subtle)",
+                      color: "var(--cbt-text)",
+                      borderColor: "var(--cbt-border)",
+                    }
+              }
             >
               <Layers className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Denah</span>
@@ -808,12 +895,8 @@ export default function AdminMonitoring3DPage() {
 
             <button
               type="button"
-              onClick={() => {
-                setPatrolTriggerSeq((s) => s + 1);
-                setBannerToast("Pengawas mulai berkeliling mengecek ruangan...");
-                setTimeout(() => setBannerToast(""), 3500);
-              }}
-              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold cursor-pointer"
+              onClick={triggerManualPatrol}
+              className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 rounded-xl cbt-surface-subtle hover:opacity-90 border text-xs font-semibold cursor-pointer"
               title="Minta pengawas berdiri keliling ruangan sekarang (otomatis tiap 5 menit, dan langsung menghampiri jika ada pelanggaran)"
             >
               <Footprints className="w-3.5 h-3.5" aria-hidden="true" />
@@ -826,7 +909,7 @@ export default function AdminMonitoring3DPage() {
                 setLabelMode((m) => (m === "all" ? "selected" : "all"))
               }
               aria-pressed={labelMode === "all"}
-              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 rounded-xl cbt-surface-subtle hover:opacity-90 border text-xs font-semibold cursor-pointer"
               title="Ubah tampilan label nama di atas meja 3D"
             >
               <Eye className="w-3.5 h-3.5" aria-hidden="true" />
@@ -837,7 +920,7 @@ export default function AdminMonitoring3DPage() {
               type="button"
               onClick={loadMonitoring}
               aria-label="Segarkan data monitoring"
-              className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-medium cursor-pointer"
+              className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] px-2.5 py-1.5 rounded-xl cbt-surface border hover:opacity-90 text-xs font-medium cursor-pointer"
             >
               <RefreshCw
                 className={`w-4 h-4 ${loading ? "animate-spin" : ""}`}
@@ -848,8 +931,16 @@ export default function AdminMonitoring3DPage() {
         </div>
       </div>
 
-      {/* Area Utama 3D + Strip Status Interaktif + Drawer Aksi Siswa */}
-      <div className="relative flex-1 min-h-[420px] rounded-2xl border border-slate-200 cbt-canvas overflow-hidden shadow-xs">
+      {/* Area Utama 3D (mendukung mode Layar Penuh 3D 100% viewport) */}
+      <div
+        ref={canvasStageRef}
+        className={
+          is3DFullscreen
+            ? "fixed inset-0 z-[60] w-screen h-dvh cbt-canvas overflow-hidden"
+            : "relative flex-1 min-h-[420px] rounded-2xl border cbt-canvas overflow-hidden shadow-xs"
+        }
+        style={is3DFullscreen ? undefined : { borderColor: "var(--cbt-border)" }}
+      >
         <Monitoring3DScene
           seats={sceneData.seats}
           zones={sceneData.zones}
@@ -866,7 +957,7 @@ export default function AdminMonitoring3DPage() {
         <div
           role="region"
           aria-label="Ringkasan status peserta"
-          className="absolute top-3 left-3 right-3 sm:right-auto bg-white/95 border border-slate-200 rounded-xl shadow-xs px-2 py-1.5 flex flex-wrap items-center gap-1 sm:gap-1.5"
+          className="absolute top-3 left-3 right-16 sm:right-auto cbt-surface border rounded-xl shadow-xs px-2 py-1 flex flex-wrap items-center gap-1 sm:gap-1.5 z-10"
         >
           {(
             [
@@ -890,10 +981,10 @@ export default function AdminMonitoring3DPage() {
                     ? `Sorot peserta berstatus ${meta.label}`
                     : `Tidak ada peserta ${meta.label}`
                 }
-                className={`inline-flex items-center gap-1.5 min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
                   count > 0
-                    ? "hover:bg-slate-100 text-slate-800 cursor-pointer"
-                    : "text-slate-500 cursor-default"
+                    ? "hover:bg-slate-100/80 cursor-pointer"
+                    : "opacity-60 cursor-default"
                 }`}
               >
                 <span
@@ -901,16 +992,146 @@ export default function AdminMonitoring3DPage() {
                   aria-hidden="true"
                 />
                 <span>{meta.label}:</span>
-                <strong className="text-slate-900">{count}</strong>
+                <strong>{count}</strong>
               </button>
             );
           })}
         </div>
 
+        {/* Kontrol Mengambang Layar Penuh 3D di Pojok Kanan Atas Kanvas */}
+        <div className="absolute top-3 right-3 z-10 flex flex-wrap items-center justify-end gap-1.5">
+          {is3DFullscreen && (
+            <>
+              {alertSeats.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCycleAlert}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+                  title="Lompat kamera ke siswa terkunci atau idle"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Alert ({alertSeats.length})</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  setCameraPreset((p) => ({
+                    kind: p.kind === "top" ? "isometric" : "top",
+                    seq: p.seq + 1,
+                  }))
+                }
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface border shadow-xs text-xs font-semibold cursor-pointer"
+                title="Ganti sudut kamera Dalam Kelas / Denah"
+              >
+                {cameraPreset.kind === "top" ? (
+                  <>
+                    <Compass className="w-4 h-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Dalam Kelas</span>
+                  </>
+                ) : (
+                  <>
+                    <Layers className="w-4 h-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Denah</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={triggerManualPatrol}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface border shadow-xs text-xs font-semibold cursor-pointer"
+                title="Minta pengawas berkeliling mengecek ruangan"
+              >
+                <Footprints className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Patroli</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleSound}
+                aria-pressed={soundEnabled}
+                aria-label={
+                  soundEnabled ? "Matikan suara pengawas" : "Aktifkan suara pengawas"
+                }
+                className={`inline-flex items-center justify-center min-w-[44px] min-h-[44px] px-2.5 py-1.5 rounded-xl border shadow-xs text-xs font-semibold cursor-pointer ${
+                  soundEnabled
+                    ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                    : "cbt-surface"
+                }`}
+                title={soundEnabled ? "Suara pengawas aktif" : "Aktifkan suara pengawas"}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={toggle3DFullscreen}
+            aria-pressed={is3DFullscreen}
+            aria-label={
+              is3DFullscreen
+                ? "Keluar mode layar penuh 3D"
+                : "Perbesar kanvas 3D ke layar penuh"
+            }
+            className="inline-flex items-center gap-1.5 min-w-[44px] min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface border shadow-xs text-xs font-semibold cursor-pointer hover:opacity-95"
+            title={
+              is3DFullscreen
+                ? "Keluar layar penuh (Esc)"
+                : "Buka layar penuh 3D (F)"
+            }
+          >
+            {is3DFullscreen ? (
+              <>
+                <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                <span>Keluar</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden md:inline">Full Screen</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Empty State Eksplisit saat belum ada peserta pada ujian/kelas terpilih (R-27) */}
+        {!loading && sceneData.seats.length === 0 && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center p-4 pointer-events-none">
+            <div className="pointer-events-auto cbt-surface border rounded-2xl shadow-md max-w-md w-full p-5 text-center space-y-2.5">
+              <p className="text-sm font-bold">
+                {selectedExamId
+                  ? "Belum ada peserta ujian pada kelas ini"
+                  : "Pilih jadwal ujian untuk mulai memantau"}
+              </p>
+              <p className="text-xs" style={{ color: "var(--cbt-muted)" }}>
+                {selectedExamId
+                  ? "Tidak ada siswa terdaftar yang cocok dengan filter kelas saat ini. Ubah filter ke Semua Kelas atau pilih ujian lain."
+                  : "Pilih salah satu ujian pada menu di atas agar denah ruang kelas 3D dan posisi peserta dapat ditampilkan."}
+              </p>
+              {selectedKelasId && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedKelasId("")}
+                  className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-xl cbt-btn-primary text-xs font-semibold cursor-pointer"
+                >
+                  Tampilkan Semua Kelas
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Feed Kejadian Terbaru di Pojok Kiri Bawah */}
         {recentFeed.length > 0 && !selectedSeat && (
-          <div className="hidden sm:block absolute bottom-3 left-3 w-80 bg-white/95 border border-slate-200 rounded-2xl shadow-md p-3 space-y-1.5">
-            <div className="text-[11px] font-bold text-slate-700">
+          <div className="hidden sm:block absolute bottom-3 left-3 w-80 cbt-surface border rounded-2xl shadow-md p-3 space-y-1.5 z-10">
+            <div className="text-[11px] font-bold">
               Aktivitas Pengawasan Terbaru
             </div>
             <div className="space-y-1">
@@ -921,9 +1142,9 @@ export default function AdminMonitoring3DPage() {
                     key={log.id}
                     type="button"
                     onClick={() => focusStudent(seat.student.id)}
-                    className="w-full text-left text-[11px] px-2 py-1 rounded-lg hover:bg-slate-100 flex items-center justify-between gap-2 cursor-pointer"
+                    className="w-full text-left text-[11px] px-2 py-1.5 rounded-lg hover:bg-slate-100/80 flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    <span className="truncate text-slate-800">
+                    <span className="truncate">
                       <strong>{seat.student.nama.split(" ")[0]}</strong>:{" "}
                       {log.jenis === "buka_kunci"
                         ? "Kunci dibuka"
@@ -931,7 +1152,10 @@ export default function AdminMonitoring3DPage() {
                         ? "Reset login"
                         : log.jenis.replaceAll("_", " ")}
                     </span>
-                    <span className="text-[10px] text-slate-600 shrink-0">
+                    <span
+                      className="text-[10px] shrink-0"
+                      style={{ color: "var(--cbt-muted)" }}
+                    >
                       {formatDateTime(log.waktu).split(",")[1]?.trim() || ""}
                     </span>
                   </button>
@@ -943,7 +1167,7 @@ export default function AdminMonitoring3DPage() {
 
         {/* Drawer / Bottom Sheet Detail Siswa Terpilih */}
         {selectedSeat && (
-          <div className="absolute z-20 bottom-3 left-3 right-3 lg:left-auto lg:top-3 lg:bottom-3 lg:right-3 flex items-end lg:items-start justify-end pointer-events-none">
+          <div className="absolute z-20 bottom-3 left-3 right-3 lg:left-auto lg:top-16 lg:bottom-3 lg:right-3 flex items-end lg:items-start justify-end pointer-events-none">
             <div className="pointer-events-auto w-full lg:w-auto">
               <MonitoringActionDrawer
                 seat={selectedSeat}
