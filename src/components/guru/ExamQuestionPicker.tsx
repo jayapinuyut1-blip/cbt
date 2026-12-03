@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Search,
   Shuffle,
+  Tag,
   UserCheck,
 } from "lucide-react";
 
@@ -33,19 +34,21 @@ interface ExamQuestionPickerProps {
   bankQuestions: Question[];
   selectedQuestionIds: number[];
   userId: string | null;
+  usageCounts?: Readonly<Record<number, number>>;
   loadError?: string;
   onRetry?: () => void;
   onChangeSelected: (nextIds: number[]) => void;
 }
 
 /**
- * Pemilih soal terkelompok (folder accordion + pencarian + filter tipe + ambil acak per kelompok)
+ * Pemilih soal terkelompok (folder accordion + pencarian + filter tipe + filter belum dipakai + ambil acak per kelompok)
  * agar guru mudah memilih butir ujian meski bank soal berjumlah ratusan.
  */
 export default function ExamQuestionPicker({
   bankQuestions,
   selectedQuestionIds,
   userId,
+  usageCounts,
   loadError = "",
   onRetry,
   onChangeSelected,
@@ -54,6 +57,7 @@ export default function ExamQuestionPicker({
   const [typeFilter, setTypeFilter] = useState<"" | QuestionType>("");
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
+  const [onlyUnused, setOnlyUnused] = useState(false);
   const [onlySelected, setOnlySelected] = useState(false);
   const [randomPickCount, setRandomPickCount] = useState("10");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -88,6 +92,11 @@ export default function ExamQuestionPicker({
     return counts;
   }, [bankQuestions, selectedSet]);
 
+  const hasUsedQuestions = useMemo(() => {
+    if (!usageCounts) return false;
+    return bankQuestions.some((q) => (usageCounts[q.id] ?? 0) > 0);
+  }, [bankQuestions, usageCounts]);
+
   const { filtered, grouped } = useMemo(
     () =>
       filterAndGroupQuestions({
@@ -99,6 +108,8 @@ export default function ExamQuestionPicker({
         userId,
         selectedIds: selectedSet,
         onlySelected,
+        onlyUnused,
+        usageCounts,
       }),
     [
       bankQuestions,
@@ -109,6 +120,8 @@ export default function ExamQuestionPicker({
       userId,
       selectedSet,
       onlySelected,
+      onlyUnused,
+      usageCounts,
     ]
   );
 
@@ -311,6 +324,32 @@ export default function ExamQuestionPicker({
               <span>Soal Saya</span>
             </button>
           )}
+
+          {hasUsedQuestions && (
+            <button
+              type="button"
+              onClick={() => setOnlyUnused((v) => !v)}
+              aria-pressed={onlyUnused}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+              style={
+                onlyUnused
+                  ? {
+                      backgroundColor: "var(--cbt-accent-soft)",
+                      color: "var(--cbt-accent)",
+                      borderColor: "var(--cbt-nav-active-ring)",
+                    }
+                  : {
+                      backgroundColor: "var(--cbt-surface)",
+                      color: "var(--cbt-muted)",
+                      borderColor: "var(--cbt-border)",
+                    }
+              }
+              title="Hanya tampilkan soal yang belum dipakai di paket ujian lain"
+            >
+              <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Belum Dipakai</span>
+            </button>
+          )}
         </div>
 
         {/* Pilih Acak Cepat dari Filter Aktif */}
@@ -423,36 +462,44 @@ export default function ExamQuestionPicker({
 
                   {expanded && (
                     <div className="divide-y divide-slate-100">
-                      {bucket.questions.map((q, idx) => (
-                        <label
-                          key={q.id}
-                          className="flex items-start gap-2.5 min-h-[44px] px-3 py-2.5 text-xs hover:bg-slate-50/90 cursor-pointer"
-                        >
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 w-4 h-4 rounded shrink-0"
-                            checked={selectedSet.has(q.id)}
-                            onChange={() => toggleSingle(q.id)}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <span
-                              className="font-semibold mr-1.5"
-                              style={{ color: "var(--cbt-accent)" }}
-                            >
-                              [{questionTypeLabel(q.tipe)}]
-                            </span>
-                            <span
-                              className="text-[11px] mr-1.5"
-                              style={{ color: "var(--cbt-muted)" }}
-                            >
-                              (Bobot {q.bobot})
-                            </span>
-                            <span className="line-clamp-2">
-                              {idx + 1}. {q.teks}
-                            </span>
-                          </div>
-                        </label>
-                      ))}
+                      {bucket.questions.map((q, idx) => {
+                        const usedCount = usageCounts?.[q.id] ?? 0;
+                        return (
+                          <label
+                            key={q.id}
+                            className="flex items-start gap-2.5 min-h-[44px] px-3 py-2.5 text-xs hover:bg-slate-50/90 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 w-4 h-4 rounded shrink-0"
+                              checked={selectedSet.has(q.id)}
+                              onChange={() => toggleSingle(q.id)}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <span
+                                className="font-semibold mr-1.5"
+                                style={{ color: "var(--cbt-accent)" }}
+                              >
+                                [{questionTypeLabel(q.tipe)}]
+                              </span>
+                              <span
+                                className="text-[11px] mr-1.5"
+                                style={{ color: "var(--cbt-muted)" }}
+                              >
+                                (Bobot {q.bobot})
+                              </span>
+                              {usedCount > 0 && (
+                                <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
+                                  Dipakai {usedCount} ujian
+                                </span>
+                              )}
+                              <span className="line-clamp-2">
+                                {idx + 1}. {q.teks}
+                              </span>
+                            </div>
+                          </label>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_GROUPS_VALUE,
   DEFAULT_QUESTION_GROUP,
+  buildQuestionUsageMap,
   displayQuestionGroup,
   extractQuestionGroupSummaries,
   filterAndGroupQuestions,
@@ -126,5 +127,30 @@ describe("question-groups helpers", () => {
         message: "duplicate key",
       })
     ).toBe(false);
+  });
+
+  it("menghitung pemakaian soal di ujian unik dan menyaring soal yang belum dipakai", () => {
+    const usage = buildQuestionUsageMap(
+      [
+        { question_id: 1, exam_id: 10 },
+        { question_id: 1, exam_id: 10 }, // duplikat di ujian sama
+        { question_id: 1, exam_id: 11 },
+        { question_id: 2, exam_id: 10 },
+      ],
+      11
+    );
+    expect(usage).toEqual({ 1: 1, 2: 1 });
+
+    const questions = [
+      makeQ(1, "pg", "Dipakai", "Bab 1"),
+      makeQ(2, "pg", "Dipakai juga", "Bab 1"),
+      makeQ(3, "pg", "Masih segar", "Bab 1"),
+    ];
+    const onlyUnused = filterAndGroupQuestions({
+      questions,
+      onlyUnused: true,
+      usageCounts: usage,
+    });
+    expect(onlyUnused.filtered.map((q) => q.id)).toEqual([3]);
   });
 });

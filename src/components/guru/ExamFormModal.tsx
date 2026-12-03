@@ -17,9 +17,23 @@ import {
   getSlotsForDate,
   type ExamSlotKey,
 } from "@/lib/exam-slots";
+import {
+  buildBlueprintInputsFromExam,
+  distributeEvenBlueprint,
+  isMissingBlueprintColumnError,
+  parseBlueprintInputs,
+  totalBlueprintCount,
+  validateExamBlueprint,
+} from "@/lib/exam-blueprint";
+import {
+  buildQuestionUsageMap,
+  extractQuestionGroupSummaries,
+  type QuestionUsageRow,
+} from "@/lib/question-groups";
 import type {
   AcademicYear,
   Exam,
+  ExamGroupBlueprintItem,
   ExamKind,
   ExamNavigation,
   ExamRemedialRule,
@@ -30,7 +44,7 @@ import type {
   SchoolClass,
   Subject,
 } from "@/types/cbt";
-import { X } from "lucide-react";
+import { Folder, X } from "lucide-react";
 
 function getTodayLocalDate(): string {
   const dt = new Date();
@@ -133,6 +147,16 @@ export default function ExamFormModal({
       ? "acak"
       : "manual"
   );
+  const [randomScope, setRandomScope] = useState<"all" | "blueprint">(
+    editingExam?.blueprint_kelompok &&
+      Array.isArray(editingExam.blueprint_kelompok) &&
+      editingExam.blueprint_kelompok.length > 0
+      ? "blueprint"
+      : "all"
+  );
+  const [blueprintInputs, setBlueprintInputs] = useState<Record<string, string>>(
+    () => buildBlueprintInputsFromExam(editingExam)
+  );
   const [jumlahSoalAcak, setJumlahSoalAcak] = useState(
     editingExam?.jumlah_soal_acak && editingExam.jumlah_soal_acak > 0
       ? String(editingExam.jumlah_soal_acak)
@@ -171,6 +195,7 @@ export default function ExamFormModal({
   );
 
   const [bankQuestions, setBankQuestions] = useState<Question[]>([]);
+  const [usageCounts, setUsageCounts] = useState<Record<number, number>>({});
   const [bankLoadError, setBankLoadError] = useState("");
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
@@ -200,10 +225,11 @@ export default function ExamFormModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  // Muat daftar bank soal untuk mapel aktif
+  // Muat daftar bank soal untuk mapel aktif + status pemakaian di ujian lain
   const loadBankQuestions = useCallback(async () => {
     if (!subjectId) {
       setBankQuestions([]);
+      setUsageCounts({});
       setBankLoadError("");
       return;
     }
@@ -218,10 +244,28 @@ export default function ExamFormModal({
         error.message || "Gagal memuat daftar soal dari bank soal."
       );
       setBankQuestions([]);
+      setUsageCounts({});
       return;
     }
-    setBankQuestions((data || []) as Question[]);
-  }, [supabase, subjectId]);
+    const list = (data || []) as Question[];
+    setBankQuestions(list);
+
+    if (list.length > 0) {
+      const ids = list.map((q) => q.id);
+      const rows: QuestionUsageRow[] = [];
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200);
+        const { data: eqRows } = await supabase
+          .from("exam_questions")
+          .select("question_id, exam_id")
+          .in("question_id", chunk);
+        if (eqRows) rows.push(...(eqRows as QuestionUsageRow[]));
+      }
+      setUsageCounts(buildQuestionUsageMap(rows, editingExam?.id));
+    } else {
+      setUsageCounts({});
+    }
+  }, [supabase, subjectId, editingExam?.id]);
 
   useEffect(() => {
     loadBankQuestions();
@@ -274,6 +318,21 @@ export default function ExamFormModal({
     }
   }
 
+  const groupSummaries = useMemo(
+    () => extractQuestionGroupSummaries(bankQuestions),
+    [bankQuestions]
+  );
+
+  const parsedBlueprint = useMemo(
+    () => parseBlueprintInputs(blueprintInputs, groupSummaries),
+    [blueprintInputs, groupSummaries]
+  );
+
+  const blueprintValidation = useMemo(
+    () => validateExamBlueprint(parsedBlueprint, groupSummaries),
+    [parsedBlueprint, groupSummaries]
+  );
+
   const parsedTypeWeights = useMemo(
     () => parseWeightInputs(typeWeights),
     [typeWeights]
@@ -301,6 +360,12 @@ export default function ExamFormModal({
         "Pilih minimal 1 soal dari bank soal, atau gunakan mode Acak dari Bank."
       );
       return;
+    }
+    if (sourceMode === "acak" && randomScope === "blueprint") {
+      if (!blueprintValidation.ok) {
+        alert(blueprintValidation.errors[0] || "Periksa kuota kisi-kisi folder.");
+        return;
+      }
     }
     if (weightMode === "persen_tipe") {
       if (Math.abs(parsedTypeWeights.total - 100) > 0.01) {
@@ -341,6 +406,18 @@ export default function ExamFormModal({
             }
           : null;
 
+      const blueprintValue: ExamGroupBlueprintItem[] | null =
+        sourceMode === "acak" && randomScope === "blueprint"
+          ? parsedBlueprint
+          : null;
+
+      const resolvedRandomCount =
+        sourceMode === "acak"
+          ? randomScope === "blueprint"
+            ? totalBlueprintCount(parsedBlueprint)
+            : Math.max(1, Number(jumlahSoalAcak) || 10)
+          : null;
+
       const basePayload = {
         judul: judul.trim(),
         subject_id: Number(subjectId),
@@ -349,10 +426,7 @@ export default function ExamFormModal({
         durasi: Number(durasi) || 60,
         kkm: Number(kkm) || 75,
         jenis,
-        jumlah_soal_acak:
-          sourceMode === "acak"
-            ? Math.max(1, Number(jumlahSoalAcak) || 10)
-            : null,
+        jumlah_soal_acak: resolvedRandomCount,
         acak_soal: acakSoal,
         acak_opsi: acakOpsi,
         navigasi,
@@ -360,10 +434,11 @@ export default function ExamFormModal({
         tampil_hasil: tampilHasil,
         aturan_remedial: aturanRemedial,
       };
-      const payload = {
+      const payload: Record<string, unknown> = {
         ...basePayload,
         bobot_tipe: bobotTipeValue,
         maks_pelanggaran: Math.max(0, Number(maksPelanggaran) || 0),
+        blueprint_kelompok: blueprintValue,
       };
 
       const editingId = editingExam?.id ?? null;
@@ -377,18 +452,30 @@ export default function ExamFormModal({
         if (
           error &&
           (error.message?.includes("bobot_tipe") ||
-            error.message?.includes("maks_pelanggaran"))
+            error.message?.includes("maks_pelanggaran") ||
+            isMissingBlueprintColumnError(error))
         ) {
           if (weightMode === "persen_tipe" && error.message?.includes("bobot_tipe")) {
             throw new Error(
               "Kolom bobot_tipe belum tersedia di database. Jalankan file supabase/patch_exam_type_weights.sql di Supabase SQL Editor terlebih dahulu."
             );
           }
-          const retryPayload = {
+          if (blueprintValue && isMissingBlueprintColumnError(error)) {
+            throw new Error(
+              "Kolom blueprint_kelompok belum tersedia di database. Jalankan file supabase/patch_exam_blueprint.sql di Supabase SQL Editor terlebih dahulu."
+            );
+          }
+          const retryPayload: Record<string, unknown> = {
             ...basePayload,
             ...(error.message?.includes("bobot_tipe")
               ? {}
               : { bobot_tipe: bobotTipeValue }),
+            ...(error.message?.includes("maks_pelanggaran")
+              ? {}
+              : { maks_pelanggaran: Math.max(0, Number(maksPelanggaran) || 0) }),
+            ...(isMissingBlueprintColumnError(error)
+              ? {}
+              : { blueprint_kelompok: blueprintValue }),
           };
           const retry = await supabase
             .from("exams")
@@ -406,18 +493,30 @@ export default function ExamFormModal({
         if (
           error &&
           (error.message?.includes("bobot_tipe") ||
-            error.message?.includes("maks_pelanggaran"))
+            error.message?.includes("maks_pelanggaran") ||
+            isMissingBlueprintColumnError(error))
         ) {
           if (weightMode === "persen_tipe" && error.message?.includes("bobot_tipe")) {
             throw new Error(
               "Kolom bobot_tipe belum tersedia di database. Jalankan file supabase/patch_exam_type_weights.sql di Supabase SQL Editor terlebih dahulu."
             );
           }
-          const retryPayload = {
+          if (blueprintValue && isMissingBlueprintColumnError(error)) {
+            throw new Error(
+              "Kolom blueprint_kelompok belum tersedia di database. Jalankan file supabase/patch_exam_blueprint.sql di Supabase SQL Editor terlebih dahulu."
+            );
+          }
+          const retryPayload: Record<string, unknown> = {
             ...basePayload,
             ...(error.message?.includes("bobot_tipe")
               ? {}
               : { bobot_tipe: bobotTipeValue }),
+            ...(error.message?.includes("maks_pelanggaran")
+              ? {}
+              : { maks_pelanggaran: Math.max(0, Number(maksPelanggaran) || 0) }),
+            ...(isMissingBlueprintColumnError(error)
+              ? {}
+              : { blueprint_kelompok: blueprintValue }),
           };
           const retry = await supabase
             .from("exams")
@@ -532,6 +631,7 @@ export default function ExamFormModal({
                 onChange={(e) => {
                   setSubjectId(e.target.value);
                   setSelectedQuestionIds([]);
+                  setBlueprintInputs({});
                 }}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               >
@@ -772,7 +872,7 @@ export default function ExamFormModal({
             </div>
 
             {sourceMode === "acak" ? (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {bankLoadError && (
                   <div
                     role="alert"
@@ -788,30 +888,203 @@ export default function ExamFormModal({
                     </button>
                   </div>
                 )}
-                <label className="block text-xs font-medium text-slate-700">
-                  Jumlah soal acak yang diambil untuk tiap siswa (maks{" "}
-                  {bankQuestions.length})
-                </label>
-                <div className="flex flex-wrap items-center gap-3">
-                  <input
-                    type="number"
-                    min={1}
-                    max={Math.max(1, bankQuestions.length)}
-                    value={jumlahSoalAcak}
-                    onChange={(e) => setJumlahSoalAcak(e.target.value)}
-                    className="w-40 min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
-                  <span className="text-xs text-slate-500">
-                    Tips: Untuk mengambil soal acak hanya dari kelompok/bab tertentu, gunakan tab{" "}
-                    <strong>Pilih Manual</strong> lalu klik tombol <strong>+Ambil Acak</strong> per folder.
-                  </span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRandomScope("all")}
+                    aria-pressed={randomScope === "all"}
+                    className="min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+                    style={
+                      randomScope === "all"
+                        ? {
+                            backgroundColor: "var(--cbt-accent-soft)",
+                            color: "var(--cbt-accent)",
+                            borderColor: "var(--cbt-nav-active-ring)",
+                          }
+                        : {
+                            backgroundColor: "var(--cbt-surface)",
+                            color: "var(--cbt-text)",
+                            borderColor: "var(--cbt-border)",
+                          }
+                    }
+                  >
+                    Acak Semua Mapel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRandomScope("blueprint")}
+                    aria-pressed={randomScope === "blueprint"}
+                    className="min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+                    style={
+                      randomScope === "blueprint"
+                        ? {
+                            backgroundColor: "var(--cbt-accent-soft)",
+                            color: "var(--cbt-accent)",
+                            borderColor: "var(--cbt-nav-active-ring)",
+                          }
+                        : {
+                            backgroundColor: "var(--cbt-surface)",
+                            color: "var(--cbt-text)",
+                            borderColor: "var(--cbt-border)",
+                          }
+                    }
+                  >
+                    Kisi-kisi Acak per Folder ({groupSummaries.length} folder)
+                  </button>
                 </div>
+
+                {randomScope === "all" ? (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium">
+                      Jumlah soal acak yang diambil untuk tiap siswa (maks{" "}
+                      {bankQuestions.length})
+                    </label>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <input
+                        type="number"
+                        min={1}
+                        max={Math.max(1, bankQuestions.length)}
+                        value={jumlahSoalAcak}
+                        onChange={(e) => setJumlahSoalAcak(e.target.value)}
+                        className="w-40 min-h-[44px] px-3 py-2 rounded-xl border cbt-surface text-sm"
+                      />
+                      <span
+                        className="text-xs"
+                        style={{ color: "var(--cbt-muted)" }}
+                      >
+                        Diambil acak dari seluruh bank soal mapel ini.
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 cbt-surface-subtle border rounded-xl p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold">
+                          Kuota Soal Acak per Folder (Kisi-kisi)
+                        </p>
+                        <p
+                          className="text-[11px]"
+                          style={{ color: "var(--cbt-muted)" }}
+                        >
+                          Tiap siswa mendapat soal acak unik dengan proporsi bab yang selalu adil.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBlueprintInputs(
+                              distributeEvenBlueprint(
+                                groupSummaries,
+                                Math.min(
+                                  bankQuestions.length,
+                                  Math.max(10, Number(jumlahSoalAcak) || 20)
+                                )
+                              )
+                            )
+                          }
+                          disabled={groupSummaries.length === 0}
+                          className="min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface border text-xs font-semibold cursor-pointer disabled:opacity-45"
+                        >
+                          Bagi Merata
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBlueprintInputs({})}
+                          className="min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface border text-xs font-semibold cursor-pointer"
+                        >
+                          Reset 0
+                        </button>
+                      </div>
+                    </div>
+
+                    {groupSummaries.length === 0 ? (
+                      <p
+                        className="text-xs py-3 text-center"
+                        style={{ color: "var(--cbt-muted)" }}
+                      >
+                        Belum ada soal pada mapel ini untuk disusun kisi-kisi folder.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                        {groupSummaries.map((g) => {
+                          const rawVal = blueprintInputs[g.label] || "";
+                          const numVal = Math.floor(Number(rawVal) || 0);
+                          const isOver = numVal > g.count;
+                          return (
+                            <div
+                              key={g.key}
+                              className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cbt-surface ${
+                                isOver ? "border-rose-300 bg-rose-50/60" : ""
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="inline-flex items-center gap-1.5 text-xs font-semibold max-w-full">
+                                  <Folder
+                                    className="w-3.5 h-3.5 shrink-0"
+                                    style={{ color: "var(--cbt-accent)" }}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">{g.label}</span>
+                                </div>
+                                <div
+                                  className="text-[11px]"
+                                  style={{ color: "var(--cbt-muted)" }}
+                                >
+                                  Tersedia {g.count} soal
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={g.count}
+                                  value={rawVal}
+                                  onChange={(e) =>
+                                    setBlueprintInputs((prev) => ({
+                                      ...prev,
+                                      [g.label]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="0"
+                                  aria-label={`Kuota soal acak folder ${g.label}`}
+                                  className="w-20 min-h-[44px] px-2.5 py-1.5 rounded-xl border cbt-surface text-xs text-center font-semibold"
+                                />
+                                <span
+                                  className="text-[11px] w-10"
+                                  style={{ color: "var(--cbt-muted)" }}
+                                >
+                                  / {g.count}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                      <span className="font-bold">
+                        Total Kisi-kisi: {blueprintValidation.total} soal dari{" "}
+                        {parsedBlueprint.length} folder
+                      </span>
+                      {!blueprintValidation.ok && (
+                        <span className="text-rose-700 font-semibold">
+                          {blueprintValidation.errors[0]}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <ExamQuestionPicker
                 bankQuestions={bankQuestions}
                 selectedQuestionIds={selectedQuestionIds}
                 userId={userId}
+                usageCounts={usageCounts}
                 loadError={bankLoadError}
                 onRetry={loadBankQuestions}
                 onChangeSelected={setSelectedQuestionIds}

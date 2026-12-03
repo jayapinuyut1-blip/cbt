@@ -77,6 +77,11 @@ export interface ExamTypeWeights {
   essay?: number;
 }
 
+export interface ExamGroupBlueprintItem {
+  kelompok: string;
+  jumlah: number;
+}
+
 export interface Exam {
   id: number;
   judul: string;
@@ -87,6 +92,7 @@ export interface Exam {
   kkm: number;
   jenis: ExamKind;
   jumlah_soal_acak: number | null;
+  blueprint_kelompok?: ExamGroupBlueprintItem[] | null;
   acak_soal: boolean;
   acak_opsi: boolean;
   navigasi: ExamNavigation;

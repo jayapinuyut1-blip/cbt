@@ -13,15 +13,18 @@ import {
 import {
   ALL_GROUPS_VALUE,
   DEFAULT_QUESTION_GROUP,
+  buildQuestionUsageMap,
   displayQuestionGroup,
   extractQuestionGroupSummaries,
   filterAndGroupQuestions,
   isMissingKelompokColumnError,
   normalizeQuestionGroup,
+  type QuestionUsageRow,
 } from "@/lib/question-groups";
 import AiQuestionModal from "@/components/AiQuestionModal";
 import MathText from "@/components/MathText";
 import QuestionFormModal from "@/components/guru/QuestionFormModal";
+import WordImportModal from "@/components/guru/WordImportModal";
 import type { Question, QuestionType, Subject } from "@/types/cbt";
 import {
   AlertCircle,
@@ -32,13 +35,16 @@ import {
   ChevronUp,
   Download,
   Edit3,
+  FileText,
   Folder,
+  FolderEdit,
   FolderInput,
   Layers,
   List,
   Plus,
   RefreshCw,
   Search,
+  Tag,
   Trash2,
   Upload,
   UserCheck,
@@ -59,6 +65,7 @@ export default function GuruBankSoalPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [usageCounts, setUsageCounts] = useState<Record<number, number>>({});
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
@@ -68,14 +75,18 @@ export default function GuruBankSoalPage() {
   const [typeFilter, setTypeFilter] = useState<"" | QuestionType>("");
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
+  const [onlyUnused, setOnlyUnused] = useState(false);
   const [compactMode, setCompactMode] = useState(true);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
   const [page, setPage] = useState(1);
 
-  // Seleksi massal untuk Pindah Kelompok
+  // Seleksi massal untuk Pindah Kelompok & Rename Folder
   const [checkedIds, setCheckedIds] = useState<Set<number>>(() => new Set());
   const [moveTargetGroup, setMoveTargetGroup] = useState("");
   const [movingGroup, setMovingGroup] = useState(false);
+  const [renamingFolder, setRenamingFolder] = useState(false);
+  const [renameFolderInput, setRenameFolderInput] = useState("");
+  const [savingFolderRename, setSavingFolderRename] = useState(false);
   const [noticeBanner, setNoticeBanner] = useState("");
 
   // Modal
@@ -83,6 +94,7 @@ export default function GuruBankSoalPage() {
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
   const [importing, setImporting] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
+  const [showWordModal, setShowWordModal] = useState(false);
 
   useEffect(() => {
     fetchAllowedSubjectsForCurrentUser(supabase).then(
@@ -97,6 +109,7 @@ export default function GuruBankSoalPage() {
   const loadQuestions = useCallback(async () => {
     if (!selectedSubjectId) {
       setQuestions([]);
+      setUsageCounts({});
       setLoadError("");
       return;
     }
@@ -114,6 +127,7 @@ export default function GuruBankSoalPage() {
           error.message || "Gagal memuat bank soal. Periksa koneksi lalu coba lagi."
         );
         setQuestions([]);
+        setUsageCounts({});
         return;
       }
 
@@ -124,6 +138,25 @@ export default function GuruBankSoalPage() {
         ),
       }));
       setQuestions(normalized);
+
+      // Muat status pemakaian soal di paket ujian (per 200 id agar aman)
+      if (normalized.length > 0) {
+        const allIds = normalized.map((q) => q.id);
+        const usageRows: QuestionUsageRow[] = [];
+        for (let i = 0; i < allIds.length; i += 200) {
+          const chunk = allIds.slice(i, i + 200);
+          const { data: eqRows } = await supabase
+            .from("exam_questions")
+            .select("question_id, exam_id")
+            .in("question_id", chunk);
+          if (eqRows) {
+            usageRows.push(...(eqRows as QuestionUsageRow[]));
+          }
+        }
+        setUsageCounts(buildQuestionUsageMap(usageRows));
+      } else {
+        setUsageCounts({});
+      }
     } catch (err) {
       setLoadError(
         err instanceof Error
@@ -131,6 +164,7 @@ export default function GuruBankSoalPage() {
           : "Terjadi kesalahan saat memuat bank soal."
       );
       setQuestions([]);
+      setUsageCounts({});
     } finally {
       setLoading(false);
     }
@@ -141,6 +175,8 @@ export default function GuruBankSoalPage() {
     setGroupFilter(ALL_GROUPS_VALUE);
     setTypeFilter("");
     setSearchQuery("");
+    setOnlyUnused(false);
+    setRenamingFolder(false);
     setCheckedIds(new Set());
     setExpandedIds(new Set());
     setPage(1);
@@ -149,7 +185,11 @@ export default function GuruBankSoalPage() {
   // Reset ke halaman 1 setiap kali filter berubah
   useEffect(() => {
     setPage(1);
-  }, [groupFilter, typeFilter, searchQuery, onlyMine]);
+  }, [groupFilter, typeFilter, searchQuery, onlyMine, onlyUnused]);
+
+  useEffect(() => {
+    setRenamingFolder(false);
+  }, [groupFilter]);
 
   const baseMineFiltered = useMemo(() => {
     if (!onlyMine || !userId) return questions;
@@ -182,13 +222,15 @@ export default function GuruBankSoalPage() {
       questions: baseMineFiltered,
       groupFilter,
       searchQuery,
+      onlyUnused,
+      usageCounts,
     }).filtered;
     counts[""] = inGroup.length;
     for (const q of inGroup) {
       counts[q.tipe] = (counts[q.tipe] || 0) + 1;
     }
     return counts;
-  }, [baseMineFiltered, groupFilter, searchQuery]);
+  }, [baseMineFiltered, groupFilter, searchQuery, onlyUnused, usageCounts]);
 
   const { filtered: filteredQuestions } = useMemo(
     () =>
@@ -199,9 +241,27 @@ export default function GuruBankSoalPage() {
         searchQuery,
         onlyMine,
         userId,
+        onlyUnused,
+        usageCounts,
       }),
-    [questions, groupFilter, typeFilter, searchQuery, onlyMine, userId]
+    [
+      questions,
+      groupFilter,
+      typeFilter,
+      searchQuery,
+      onlyMine,
+      userId,
+      onlyUnused,
+      usageCounts,
+    ]
   );
+
+  const usedCountInBase = useMemo(
+    () => baseMineFiltered.filter((q) => (usageCounts[q.id] ?? 0) > 0).length,
+    [baseMineFiltered, usageCounts]
+  );
+
+  const unusedCountInBase = baseMineFiltered.length - usedCountInBase;
 
   const totalPages = Math.max(1, Math.ceil(filteredQuestions.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -305,6 +365,68 @@ export default function GuruBankSoalPage() {
       );
     } finally {
       setMovingGroup(false);
+    }
+  }
+
+  async function handleRenameActiveFolder(e: React.FormEvent) {
+    e.preventDefault();
+    if (groupFilter === ALL_GROUPS_VALUE) return;
+    const normalized = normalizeQuestionGroup(renameFolderInput);
+    const targetLabel = normalized ?? DEFAULT_QUESTION_GROUP;
+    if (targetLabel === groupFilter) {
+      setRenamingFolder(false);
+      return;
+    }
+
+    const targetIds = questions
+      .filter((q) => displayQuestionGroup(q.kelompok) === groupFilter)
+      .map((q) => q.id);
+
+    if (targetIds.length === 0) {
+      setRenamingFolder(false);
+      return;
+    }
+
+    const isMerging = existingGroupNames.includes(targetLabel) || targetLabel === DEFAULT_QUESTION_GROUP;
+    if (
+      isMerging &&
+      !confirm(
+        `Gabungkan ${targetIds.length} soal dari folder "${groupFilter}" ke folder "${targetLabel}"?`
+      )
+    ) {
+      return;
+    }
+
+    setSavingFolderRename(true);
+    try {
+      for (let i = 0; i < targetIds.length; i += 200) {
+        const chunk = targetIds.slice(i, i + 200);
+        const { error } = await supabase
+          .from("questions")
+          .update({ kelompok: normalized })
+          .in("id", chunk);
+        if (error) {
+          if (isMissingKelompokColumnError(error)) {
+            showNotice(
+              "Kolom kelompok belum aktif di database. Jalankan file supabase/patch_question_grouping.sql terlebih dahulu."
+            );
+            return;
+          }
+          throw error;
+        }
+      }
+
+      setRenamingFolder(false);
+      setRenameFolderInput("");
+      await loadQuestions();
+      setGroupFilter(targetLabel);
+      showNotice(
+        `Folder "${groupFilter}" berhasil diperbarui menjadi "${targetLabel}" (${targetIds.length} soal).`
+      );
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Gagal mengubah nama folder.");
+    } finally {
+      setSavingFolderRename(false);
     }
   }
 
@@ -426,6 +548,7 @@ export default function GuruBankSoalPage() {
     setTypeFilter("");
     setSearchQuery("");
     setOnlyMine(false);
+    setOnlyUnused(false);
   }
 
   return (
@@ -533,6 +656,32 @@ export default function GuruBankSoalPage() {
             </button>
           )}
 
+          {usedCountInBase > 0 && (
+            <button
+              type="button"
+              onClick={() => setOnlyUnused((v) => !v)}
+              aria-pressed={onlyUnused}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition"
+              style={
+                onlyUnused
+                  ? {
+                      backgroundColor: "var(--cbt-accent-soft)",
+                      color: "var(--cbt-accent)",
+                      borderColor: "var(--cbt-nav-active-ring)",
+                    }
+                  : {
+                      backgroundColor: "var(--cbt-surface-subtle)",
+                      color: "var(--cbt-text)",
+                      borderColor: "var(--cbt-border)",
+                    }
+              }
+              title="Tampilkan hanya soal yang belum dipakai di paket ujian mana pun"
+            >
+              <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Belum Dipakai ({unusedCountInBase})</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setCompactMode((v) => !v)}
@@ -559,7 +708,7 @@ export default function GuruBankSoalPage() {
 
           <label className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 cbt-surface-subtle border rounded-xl text-xs font-semibold cursor-pointer hover:opacity-90">
             <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{importing ? "Impor..." : "Impor"}</span>
+            <span>{importing ? "Impor..." : "Impor Excel"}</span>
             <input
               type="file"
               accept=".xlsx,.xls,.csv"
@@ -568,6 +717,16 @@ export default function GuruBankSoalPage() {
               disabled={importing || !selectedSubjectId}
             />
           </label>
+
+          <button
+            type="button"
+            onClick={() => setShowWordModal(true)}
+            disabled={!selectedSubjectId}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 cbt-surface-subtle border disabled:opacity-45 rounded-xl text-xs font-semibold cursor-pointer hover:opacity-90"
+          >
+            <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Impor Word</span>
+          </button>
 
           <button
             type="button"
@@ -668,6 +827,79 @@ export default function GuruBankSoalPage() {
 
         {/* Area Utama Daftar Soal */}
         <div className="space-y-3 min-w-0">
+          {/* Bar Folder Aktif: Ubah Nama / Gabung Folder 1 Klik */}
+          {groupFilter !== ALL_GROUPS_VALUE && (
+            <div className="cbt-surface rounded-2xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              {!renamingFolder ? (
+                <>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Folder
+                      className="w-4 h-4 shrink-0"
+                      style={{ color: "var(--cbt-accent)" }}
+                      aria-hidden="true"
+                    />
+                    <span className="text-sm font-bold truncate">
+                      {groupFilter}
+                    </span>
+                    <span
+                      className="text-xs shrink-0"
+                      style={{ color: "var(--cbt-muted)" }}
+                    >
+                      ({typeCountsInActiveGroup[""]} soal)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenameFolderInput(
+                        groupFilter === DEFAULT_QUESTION_GROUP ? "" : groupFilter
+                      );
+                      setRenamingFolder(true);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl cbt-surface-subtle border text-xs font-semibold cursor-pointer hover:opacity-90 shrink-0"
+                  >
+                    <FolderEdit className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {groupFilter === DEFAULT_QUESTION_GROUP
+                        ? "Pindahkan Semua ke Folder..."
+                        : "Ubah Nama / Gabung Folder"}
+                    </span>
+                  </button>
+                </>
+              ) : (
+                <form
+                  onSubmit={handleRenameActiveFolder}
+                  className="flex flex-1 flex-wrap items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    list="bank-group-suggestions"
+                    value={renameFolderInput}
+                    onChange={(e) => setRenameFolderInput(e.target.value)}
+                    placeholder="Nama folder baru (ketik folder lama untuk gabung)"
+                    aria-label="Nama folder baru"
+                    className="flex-1 min-w-[200px] min-h-[44px] px-3 py-2 rounded-xl border cbt-surface text-xs"
+                    autoFocus
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingFolderRename}
+                    className="inline-flex items-center justify-center min-h-[44px] px-3.5 py-2 rounded-xl cbt-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingFolderRename ? "Menyimpan..." : "Simpan Nama"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRenamingFolder(false)}
+                    className="inline-flex items-center justify-center min-h-[44px] px-3 py-2 rounded-xl cbt-surface-subtle border text-xs font-semibold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+
           {/* Strip Tab Tipe Soal + Pilih Halaman */}
           <div className="cbt-surface rounded-2xl border p-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1">
@@ -744,12 +976,6 @@ export default function GuruBankSoalPage() {
                   aria-label="Nama kelompok tujuan"
                   className="flex-1 min-w-[200px] min-h-[44px] px-3 py-1.5 rounded-xl border cbt-surface text-xs"
                 />
-                <datalist id="bank-group-suggestions">
-                  {existingGroupNames.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                  <option value={DEFAULT_QUESTION_GROUP} />
-                </datalist>
 
                 <button
                   type="submit"
@@ -862,6 +1088,12 @@ export default function GuruBankSoalPage() {
                             >
                               Bobot {q.bobot}
                             </span>
+                            {(usageCounts[q.id] ?? 0) > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800">
+                                <Tag className="w-3 h-3" aria-hidden="true" />
+                                <span>Dipakai {usageCounts[q.id]} ujian</span>
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
@@ -1057,6 +1289,13 @@ export default function GuruBankSoalPage() {
         </div>
       </div>
 
+      <datalist id="bank-group-suggestions">
+        {existingGroupNames.map((name) => (
+          <option key={name} value={name} />
+        ))}
+        <option value={DEFAULT_QUESTION_GROUP} />
+      </datalist>
+
       {showModal && selectedSubjectId && (
         <QuestionFormModal
           key={editingQuestion ? `edit-q-${editingQuestion.id}` : "new-q"}
@@ -1081,6 +1320,25 @@ export default function GuruBankSoalPage() {
           onSaved={(savedSubjId) => {
             setSelectedSubjectId(String(savedSubjId));
             loadQuestions();
+          }}
+        />
+      )}
+
+      {showWordModal && selectedSubjectId && (
+        <WordImportModal
+          subjectId={Number(selectedSubjectId)}
+          userId={userId}
+          defaultGroup={activeDefaultGroupForNew}
+          existingGroups={existingGroupNames}
+          onClose={() => setShowWordModal(false)}
+          onImported={(savedCount, groupLabel) => {
+            loadQuestions();
+            if (groupLabel) setGroupFilter(groupLabel);
+            showNotice(
+              `Berhasil mengimpor ${savedCount} soal dari Microsoft Word${
+                groupLabel ? ` ke kelompok "${groupLabel}"` : ""
+              }.`
+            );
           }}
         />
       )}

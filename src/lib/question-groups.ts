@@ -67,9 +67,39 @@ export function extractQuestionGroupSummaries(
   });
 }
 
+export interface QuestionUsageRow {
+  question_id: number;
+  exam_id: number;
+}
+
+/**
+ * Menghitung jumlah paket ujian unik yang memakai setiap question_id.
+ * Bisa mengecualikan exam tertentu (misal ujian yang sedang diedit).
+ */
+export function buildQuestionUsageMap(
+  rows: ReadonlyArray<QuestionUsageRow>,
+  excludeExamId?: number | null
+): Record<number, number> {
+  const byQuestion = new Map<number, Set<number>>();
+  for (const row of rows) {
+    if (excludeExamId && row.exam_id === excludeExamId) continue;
+    let examSet = byQuestion.get(row.question_id);
+    if (!examSet) {
+      examSet = new Set<number>();
+      byQuestion.set(row.question_id, examSet);
+    }
+    examSet.add(row.exam_id);
+  }
+  const counts: Record<number, number> = {};
+  for (const [qid, examSet] of byQuestion.entries()) {
+    counts[qid] = examSet.size;
+  }
+  return counts;
+}
+
 /**
  * Menyaring dan mengelompokkan daftar bank soal berdasarkan folder, tipe,
- * kata kunci, kepemilikan guru, maupun status terpilih.
+ * kata kunci, kepemilikan guru, status dipakai di ujian, maupun status terpilih.
  */
 export function filterAndGroupQuestions(params: {
   questions: Question[];
@@ -80,6 +110,8 @@ export function filterAndGroupQuestions(params: {
   userId?: string | null;
   selectedIds?: ReadonlySet<number>;
   onlySelected?: boolean;
+  onlyUnused?: boolean;
+  usageCounts?: Readonly<Record<number, number>>;
 }): {
   filtered: Question[];
   grouped: GroupedQuestionBucket[];
@@ -93,6 +125,8 @@ export function filterAndGroupQuestions(params: {
     userId = null,
     selectedIds,
     onlySelected = false,
+    onlyUnused = false,
+    usageCounts,
   } = params;
 
   const qLower = searchQuery.trim().toLowerCase();
@@ -100,6 +134,7 @@ export function filterAndGroupQuestions(params: {
   const filtered = questions.filter((q) => {
     if (onlyMine && userId && q.guru_id !== userId) return false;
     if (onlySelected && selectedIds && !selectedIds.has(q.id)) return false;
+    if (onlyUnused && (usageCounts?.[q.id] ?? 0) > 0) return false;
     if (
       groupFilter &&
       groupFilter !== ALL_GROUPS_VALUE &&

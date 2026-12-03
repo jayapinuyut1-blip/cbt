@@ -27,13 +27,13 @@ import AiQuestionPreview from "@/components/guru/AiQuestionPreview";
 import type { Subject } from "@/types/cbt";
 import type { GeneratedQuestion } from "@/app/api/guru/generate-questions/route";
 import {
-  Sparkles,
   X,
   Copy,
   Check,
   Loader2,
   ClipboardPaste,
   BookOpenCheck,
+  Folder,
   StopCircle,
   RotateCcw,
   CheckCircle2,
@@ -95,6 +95,17 @@ export default function AiQuestionModal({
     () => getCapaianForSubject(activeSubjectName, grade),
     [activeSubjectName, grade]
   );
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        cancelFlagRef.current = true;
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     if (availableCps.length > 0) {
@@ -406,43 +417,57 @@ export default function AiQuestionModal({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-5">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
-              <Sparkles className="w-5 h-5" />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-question-modal-title"
+        className="cbt-surface border rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-slate-200 pb-3 gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+              style={{
+                backgroundColor: "var(--cbt-accent-soft)",
+                color: "var(--cbt-accent)",
+                borderColor: "var(--cbt-nav-active-ring)",
+              }}
+            >
+              <BookOpenCheck className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div>
-              <h2 className="font-bold text-lg text-slate-900">
+            <div className="min-w-0">
+              <h2 id="ai-question-modal-title" className="font-bold text-lg">
                 Mode AI Generator Soal (Sistem Antrian & Auto-Batching)
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs" style={{ color: "var(--cbt-muted)" }}>
                 Maksimal 50 soal per tipe, otomatis dipecah ke antrian per{" "}
                 {BATCH_SIZE} soal agar server ringan & bebas timeout.
               </p>
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Tutup modal AI generator soal"
             onClick={() => {
               cancelFlagRef.current = true;
               onClose();
             }}
-            className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100/80 cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Pilihan Mode */}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             disabled={runningQueue}
             onClick={() => setMode("auto")}
-            className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
+            className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer ${
               mode === "auto"
-                ? "bg-purple-600 text-white"
-                : "bg-slate-100 text-slate-700"
+                ? "cbt-btn-primary"
+                : "cbt-surface-subtle border"
             }`}
           >
             Generate Otomatis (Gemini AI)
@@ -451,27 +476,27 @@ export default function AiQuestionModal({
             type="button"
             disabled={runningQueue}
             onClick={() => setMode("prompt")}
-            className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
+            className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer ${
               mode === "prompt"
-                ? "bg-purple-600 text-white"
-                : "bg-slate-100 text-slate-700"
+                ? "cbt-btn-primary"
+                : "cbt-surface-subtle border"
             }`}
           >
             Mode Prompt Gratis (ChatGPT / Gemini Web)
           </button>
         </div>
 
-        {/* Mapel Diampu, Kelas & Tingkat Kesulitan */}
-        <div className="grid sm:grid-cols-3 gap-3">
+        {/* Mapel Diampu, Kelas, Kesulitan & Folder Kelompok Tujuan */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium mb-1">
               Mata Pelajaran Diampu
             </label>
             <select
               disabled={runningQueue}
               value={activeSubjectId}
               onChange={(e) => setActiveSubjectId(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border cbt-surface text-sm"
             >
               {allowedSubjects.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -481,14 +506,14 @@ export default function AiQuestionModal({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium mb-1">
               Kelas & Fase
             </label>
             <select
               disabled={runningQueue}
               value={grade}
               onChange={(e) => setGrade(e.target.value as GradeOption)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border cbt-surface text-sm"
             >
               <option value="X">Kelas X SMK (Fase E)</option>
               <option value="XI">Kelas XI SMK (Fase F)</option>
@@ -496,14 +521,14 @@ export default function AiQuestionModal({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium mb-1">
               Tingkat Kesulitan
             </label>
             <select
               disabled={runningQueue}
               value={difficulty}
               onChange={(e) => setDifficulty(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border cbt-surface text-sm"
             >
               <option value="Mudah (C1-C2)">Mudah (Pemahaman Dasar)</option>
               <option value="Sedang (Campuran C2-C4)">Sedang (Campuran)</option>
@@ -511,6 +536,31 @@ export default function AiQuestionModal({
                 HOTS (Analisis & Penalaran)
               </option>
             </select>
+          </div>
+          <div>
+            <label
+              htmlFor="ai-setup-target-group"
+              className="flex items-center gap-1 text-xs font-medium mb-1"
+            >
+              <Folder className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Kelompok / Folder Tujuan</span>
+            </label>
+            <input
+              id="ai-setup-target-group"
+              type="text"
+              disabled={runningQueue}
+              list="ai-group-suggestions"
+              value={targetGroup}
+              onChange={(e) => setTargetGroup(e.target.value)}
+              placeholder={`Otomatis: Kelas ${grade} - Bab...`}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border cbt-surface text-sm"
+            />
+            <datalist id="ai-group-suggestions">
+              {existingGroups.map((g) => (
+                <option key={g} value={g} />
+              ))}
+              <option value={DEFAULT_QUESTION_GROUP} />
+            </datalist>
           </div>
         </div>
 
@@ -672,16 +722,16 @@ export default function AiQuestionModal({
                 totalRequested <= 0 ||
                 (selectedCps.length === 0 && !topic.trim())
               }
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:bg-purple-300 text-white rounded-xl text-sm font-semibold cursor-pointer"
+              className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 cbt-btn-primary disabled:opacity-45 rounded-xl text-sm font-semibold cursor-pointer"
             >
               {runningQueue ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" /> Memproses
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Memproses
                   Antrian...
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-4 h-4" /> Generate {totalRequested} Soal
+                  <BookOpenCheck className="w-4 h-4" aria-hidden="true" /> Generate {totalRequested} Soal
                 </>
               )}
             </button>
@@ -837,14 +887,8 @@ export default function AiQuestionModal({
               placeholder={`Otomatis: Kelas ${grade} - ${
                 topic.trim() || selectedCps[0]?.elemen || "Materi AI"
               }`}
-              className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg border cbt-surface text-xs"
+              className="flex-1 min-h-[44px] px-3 py-2 rounded-xl border cbt-surface text-xs"
             />
-            <datalist id="ai-group-suggestions">
-              {existingGroups.map((g) => (
-                <option key={g} value={g} />
-              ))}
-              <option value={DEFAULT_QUESTION_GROUP} />
-            </datalist>
           </div>
         )}
 
