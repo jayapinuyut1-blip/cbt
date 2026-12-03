@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { generateExamToken } from "@/lib/auth-utils";
 import ExamWeightPanel from "@/components/ExamWeightPanel";
@@ -171,6 +171,7 @@ export default function ExamFormModal({
   );
 
   const [bankQuestions, setBankQuestions] = useState<Question[]>([]);
+  const [bankLoadError, setBankLoadError] = useState("");
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -190,19 +191,41 @@ export default function ExamFormModal({
       : { pg: "70", isian: "0", jodoh: "0", essay: "30" }
   );
 
-  // Muat daftar bank soal untuk mapel aktif
+  // Tutup modal dengan tombol Escape
   useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  // Muat daftar bank soal untuk mapel aktif
+  const loadBankQuestions = useCallback(async () => {
     if (!subjectId) {
       setBankQuestions([]);
+      setBankLoadError("");
       return;
     }
-    supabase
+    setBankLoadError("");
+    const { data, error } = await supabase
       .from("questions")
       .select("*")
       .eq("subject_id", Number(subjectId))
-      .order("id")
-      .then(({ data }) => setBankQuestions((data || []) as Question[]));
+      .order("id");
+    if (error) {
+      setBankLoadError(
+        error.message || "Gagal memuat daftar soal dari bank soal."
+      );
+      setBankQuestions([]);
+      return;
+    }
+    setBankQuestions((data || []) as Question[]);
   }, [supabase, subjectId]);
+
+  useEffect(() => {
+    loadBankQuestions();
+  }, [loadBankQuestions]);
 
   // Muat soal manual terpilih bila sedang mengedit ujian mode manual
   useEffect(() => {
@@ -463,16 +486,23 @@ export default function ExamFormModal({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-bold text-lg text-slate-900">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="exam-form-modal-title"
+        className="cbt-surface border rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-xl"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="exam-form-modal-title" className="font-bold text-lg">
             {editingExam ? "Edit Paket Ujian" : "Buat Paket Ujian Baru"}
           </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+            aria-label="Tutup form paket ujian"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100/80 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -720,10 +750,10 @@ export default function ExamFormModal({
               <button
                 type="button"
                 onClick={() => setSourceMode("manual")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
                   sourceMode === "manual"
-                    ? "bg-blue-600 text-white"
-                    : "bg-slate-100 text-slate-700"
+                    ? "cbt-btn-primary"
+                    : "cbt-surface-subtle border"
                 }`}
               >
                 Pilih Soal Manual ({selectedQuestionIds.length} dipilih)
@@ -731,10 +761,10 @@ export default function ExamFormModal({
               <button
                 type="button"
                 onClick={() => setSourceMode("acak")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
                   sourceMode === "acak"
-                    ? "bg-blue-600 text-white"
-                    : "bg-slate-100 text-slate-700"
+                    ? "cbt-btn-primary"
+                    : "cbt-surface-subtle border"
                 }`}
               >
                 Ambil Sejumlah Soal Acak dari Bank ({bankQuestions.length} tersedia)
@@ -743,6 +773,21 @@ export default function ExamFormModal({
 
             {sourceMode === "acak" ? (
               <div className="space-y-2">
+                {bankLoadError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800"
+                  >
+                    <span>{bankLoadError}</span>
+                    <button
+                      type="button"
+                      onClick={loadBankQuestions}
+                      className="min-h-[44px] px-3 py-1.5 rounded-lg bg-white border border-rose-200 font-semibold cursor-pointer"
+                    >
+                      Coba Lagi
+                    </button>
+                  </div>
+                )}
                 <label className="block text-xs font-medium text-slate-700">
                   Jumlah soal acak yang diambil untuk tiap siswa (maks{" "}
                   {bankQuestions.length})
@@ -754,7 +799,7 @@ export default function ExamFormModal({
                     max={Math.max(1, bankQuestions.length)}
                     value={jumlahSoalAcak}
                     onChange={(e) => setJumlahSoalAcak(e.target.value)}
-                    className="w-40 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    className="w-40 min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm"
                   />
                   <span className="text-xs text-slate-500">
                     Tips: Untuk mengambil soal acak hanya dari kelompok/bab tertentu, gunakan tab{" "}
@@ -767,6 +812,8 @@ export default function ExamFormModal({
                 bankQuestions={bankQuestions}
                 selectedQuestionIds={selectedQuestionIds}
                 userId={userId}
+                loadError={bankLoadError}
+                onRetry={loadBankQuestions}
                 onChangeSelected={setSelectedQuestionIds}
               />
             )}

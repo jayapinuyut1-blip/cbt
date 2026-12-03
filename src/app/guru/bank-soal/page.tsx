@@ -24,6 +24,8 @@ import MathText from "@/components/MathText";
 import QuestionFormModal from "@/components/guru/QuestionFormModal";
 import type { Question, QuestionType, Subject } from "@/types/cbt";
 import {
+  AlertCircle,
+  BookOpenCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -35,8 +37,8 @@ import {
   Layers,
   List,
   Plus,
+  RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   Upload,
   UserCheck,
@@ -58,6 +60,7 @@ export default function GuruBankSoalPage() {
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
 
   // Filter, tampilan, dan paginasi
@@ -94,15 +97,25 @@ export default function GuruBankSoalPage() {
   const loadQuestions = useCallback(async () => {
     if (!selectedSubjectId) {
       setQuestions([]);
+      setLoadError("");
       return;
     }
     setLoading(true);
+    setLoadError("");
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("questions")
         .select("*, question_options(*)")
         .eq("subject_id", Number(selectedSubjectId))
         .order("id", { ascending: false });
+
+      if (error) {
+        setLoadError(
+          error.message || "Gagal memuat bank soal. Periksa koneksi lalu coba lagi."
+        );
+        setQuestions([]);
+        return;
+      }
 
       const normalized = ((data || []) as Question[]).map((q) => ({
         ...q,
@@ -111,6 +124,13 @@ export default function GuruBankSoalPage() {
         ),
       }));
       setQuestions(normalized);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : "Terjadi kesalahan saat memuat bank soal."
+      );
+      setQuestions([]);
     } finally {
       setLoading(false);
     }
@@ -425,7 +445,7 @@ export default function GuruBankSoalPage() {
             disabled={!selectedSubjectId}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 cbt-surface border rounded-xl text-xs sm:text-sm font-semibold disabled:opacity-45 cursor-pointer hover:opacity-90"
           >
-            <Sparkles
+            <BookOpenCheck
               className="w-4 h-4 shrink-0"
               style={{ color: "var(--cbt-accent)" }}
               aria-hidden="true"
@@ -537,7 +557,7 @@ export default function GuruBankSoalPage() {
             <span>Template</span>
           </button>
 
-          <label className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold cursor-pointer">
+          <label className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 cbt-surface-subtle border rounded-xl text-xs font-semibold cursor-pointer hover:opacity-90">
             <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{importing ? "Impor..." : "Impor"}</span>
             <input
@@ -585,7 +605,7 @@ export default function GuruBankSoalPage() {
               type="button"
               onClick={() => setGroupFilter(ALL_GROUPS_VALUE)}
               aria-pressed={groupFilter === ALL_GROUPS_VALUE}
-              className="inline-flex lg:flex items-center justify-between gap-2 shrink-0 lg:w-full min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold text-left transition cursor-pointer"
+              className="inline-flex lg:flex items-center justify-between gap-2 shrink-0 lg:w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold text-left transition cursor-pointer"
               style={
                 groupFilter === ALL_GROUPS_VALUE
                   ? {
@@ -617,7 +637,7 @@ export default function GuruBankSoalPage() {
                   type="button"
                   onClick={() => setGroupFilter(g.label)}
                   aria-pressed={active}
-                  className="inline-flex lg:flex items-center justify-between gap-2 shrink-0 lg:w-full min-h-[40px] px-3 py-2 rounded-xl border text-xs font-medium text-left transition cursor-pointer hover:bg-slate-100/70"
+                  className="inline-flex lg:flex items-center justify-between gap-2 shrink-0 lg:w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-medium text-left transition cursor-pointer hover:bg-slate-100/70"
                   style={
                     active
                       ? {
@@ -659,7 +679,7 @@ export default function GuruBankSoalPage() {
                     type="button"
                     onClick={() => setTypeFilter(tab.value)}
                     aria-pressed={active}
-                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition"
                     style={
                       active
                         ? {
@@ -684,7 +704,7 @@ export default function GuruBankSoalPage() {
             </div>
 
             {paginatedQuestions.length > 0 && (
-              <label className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer select-none">
+              <label className="inline-flex items-center gap-2 min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={allOnPageChecked}
@@ -722,7 +742,7 @@ export default function GuruBankSoalPage() {
                   onChange={(e) => setMoveTargetGroup(e.target.value)}
                   placeholder="Ketik/pilih kelompok tujuan (kosong = Umum)"
                   aria-label="Nama kelompok tujuan"
-                  className="flex-1 min-w-[200px] min-h-[40px] px-3 py-1.5 rounded-xl border cbt-surface text-xs"
+                  className="flex-1 min-w-[200px] min-h-[44px] px-3 py-1.5 rounded-xl border cbt-surface text-xs"
                 />
                 <datalist id="bank-group-suggestions">
                   {existingGroupNames.map((name) => (
@@ -734,14 +754,14 @@ export default function GuruBankSoalPage() {
                 <button
                   type="submit"
                   disabled={movingGroup}
-                  className="inline-flex items-center justify-center min-h-[40px] px-3.5 py-1.5 rounded-xl cbt-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center justify-center min-h-[44px] px-3.5 py-1.5 rounded-xl cbt-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {movingGroup ? "Memindahkan..." : "Pindah Kelompok"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setCheckedIds(new Set())}
-                  className="inline-flex items-center justify-center min-h-[40px] px-3 py-1.5 rounded-xl cbt-surface border text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center justify-center min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface border text-xs font-semibold cursor-pointer"
                 >
                   Batal
                 </button>
@@ -753,6 +773,35 @@ export default function GuruBankSoalPage() {
           {loading ? (
             <div className="cbt-surface rounded-2xl border p-10 text-center text-sm" style={{ color: "var(--cbt-muted)" }}>
               Memuat bank soal...
+            </div>
+          ) : loadError ? (
+            <div
+              role="alert"
+              className="cbt-surface rounded-2xl border border-rose-200 p-8 sm:p-10 text-center space-y-3"
+            >
+              <AlertCircle
+                className="w-8 h-8 text-rose-600 mx-auto"
+                aria-hidden="true"
+              />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-rose-800">
+                  Gagal memuat bank soal
+                </p>
+                <p
+                  className="text-xs max-w-md mx-auto"
+                  style={{ color: "var(--cbt-muted)" }}
+                >
+                  {loadError}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadQuestions}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl cbt-surface-subtle border text-xs font-semibold cursor-pointer hover:opacity-90"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Coba Lagi</span>
+              </button>
             </div>
           ) : paginatedQuestions.length > 0 ? (
             <div className="space-y-2.5">
@@ -772,7 +821,7 @@ export default function GuruBankSoalPage() {
                     }
                   >
                     <div className="flex items-start gap-2.5">
-                      <label className="pt-0.5 cursor-pointer shrink-0">
+                      <label className="min-w-[44px] min-h-[44px] -ml-2 -mt-2 flex items-center justify-center cursor-pointer shrink-0">
                         <input
                           type="checkbox"
                           checked={isChecked}
@@ -826,7 +875,7 @@ export default function GuruBankSoalPage() {
                                     ? "Ringkas detail soal"
                                     : "Lihat detail dan kunci soal"
                                 }
-                                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg cbt-surface-subtle border cursor-pointer hover:opacity-90"
+                                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cbt-surface-subtle border cursor-pointer hover:opacity-90"
                                 title={
                                   isExpanded
                                     ? "Ringkas detail"
@@ -844,7 +893,7 @@ export default function GuruBankSoalPage() {
                               type="button"
                               onClick={() => openEditModal(q)}
                               aria-label="Ubah soal"
-                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-blue-50 text-blue-700 cursor-pointer"
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-blue-50 text-blue-700 cursor-pointer"
                             >
                               <Edit3 className="w-4 h-4" aria-hidden="true" />
                             </button>
@@ -852,25 +901,29 @@ export default function GuruBankSoalPage() {
                               type="button"
                               onClick={() => deleteQuestion(q.id)}
                               aria-label="Hapus soal"
-                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-rose-50 text-rose-700 cursor-pointer"
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-rose-50 text-rose-700 cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </div>
                         </div>
 
-                        <div
-                          onClick={
-                            compactMode ? () => toggleExpand(q.id) : undefined
-                          }
-                          className={`text-sm whitespace-pre-wrap break-words ${
-                            compactMode && !isExpanded
-                              ? "line-clamp-2 cursor-pointer"
-                              : ""
-                          }`}
-                        >
-                          <MathText text={q.teks} />
-                        </div>
+                        {compactMode ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(q.id)}
+                            aria-expanded={isExpanded}
+                            className={`w-full text-left text-sm whitespace-pre-wrap break-words rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                              !isExpanded ? "line-clamp-2" : ""
+                            }`}
+                          >
+                            <MathText text={q.teks} />
+                          </button>
+                        ) : (
+                          <div className="text-sm whitespace-pre-wrap break-words">
+                            <MathText text={q.teks} />
+                          </div>
+                        )}
 
                         {isExpanded && (
                           <div className="space-y-2 pt-1">
@@ -878,7 +931,10 @@ export default function GuruBankSoalPage() {
                               <img
                                 src={q.gambar}
                                 alt="Gambar soal"
-                                className="max-w-full h-auto max-h-48 rounded-lg border border-slate-200"
+                                width={640}
+                                height={360}
+                                loading="lazy"
+                                className="max-w-full w-auto h-auto max-h-48 object-contain rounded-lg border border-slate-200"
                               />
                             )}
 
@@ -954,7 +1010,7 @@ export default function GuruBankSoalPage() {
                       type="button"
                       disabled={safePage <= 1}
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl cbt-surface-subtle border font-semibold disabled:opacity-45 cursor-pointer"
+                      className="inline-flex items-center gap-1 min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface-subtle border font-semibold disabled:opacity-45 cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                       <span>Sebelumnya</span>
@@ -966,7 +1022,7 @@ export default function GuruBankSoalPage() {
                       type="button"
                       disabled={safePage >= totalPages}
                       onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                      className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl cbt-surface-subtle border font-semibold disabled:opacity-45 cursor-pointer"
+                      className="inline-flex items-center gap-1 min-h-[44px] px-3 py-1.5 rounded-xl cbt-surface-subtle border font-semibold disabled:opacity-45 cursor-pointer"
                     >
                       <span>Berikutnya</span>
                       <ChevronRight className="w-4 h-4" aria-hidden="true" />

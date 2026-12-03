@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { compressImageFile, normalizeExternalImageUrl } from "@/lib/image";
 import {
@@ -115,6 +115,14 @@ export default function QuestionFormModal({
 
   const teksRef = useRef<HTMLTextAreaElement | null>(null);
   const optRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   function getFieldKey(field: ActiveField): string {
     if (field.kind === "teks") return "teks";
@@ -484,16 +492,21 @@ export default function QuestionFormModal({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="question-form-modal-title"
+        className="cbt-surface border rounded-2xl max-w-2xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-xl"
+      >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-bold text-lg text-slate-900">
+          <h2 id="question-form-modal-title" className="font-bold text-lg">
             {editingQuestion ? "Ubah Soal" : "Tambah Soal Baru"}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup form soal"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100/80 cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>

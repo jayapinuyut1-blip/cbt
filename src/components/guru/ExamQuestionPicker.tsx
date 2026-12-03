@@ -10,10 +10,12 @@ import {
 } from "@/lib/question-groups";
 import type { Question, QuestionType } from "@/types/cbt";
 import {
+  AlertCircle,
   CheckSquare,
   ChevronDown,
   ChevronRight,
   Folder,
+  RefreshCw,
   Search,
   Shuffle,
   UserCheck,
@@ -31,6 +33,8 @@ interface ExamQuestionPickerProps {
   bankQuestions: Question[];
   selectedQuestionIds: number[];
   userId: string | null;
+  loadError?: string;
+  onRetry?: () => void;
   onChangeSelected: (nextIds: number[]) => void;
 }
 
@@ -42,6 +46,8 @@ export default function ExamQuestionPicker({
   bankQuestions,
   selectedQuestionIds,
   userId,
+  loadError = "",
+  onRetry,
   onChangeSelected,
 }: ExamQuestionPickerProps) {
   const [groupFilter, setGroupFilter] = useState<string>(ALL_GROUPS_VALUE);
@@ -186,7 +192,7 @@ export default function ExamQuestionPicker({
             type="button"
             onClick={() => setOnlySelected((v) => !v)}
             aria-pressed={onlySelected}
-            className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
             style={
               onlySelected
                 ? {
@@ -208,7 +214,7 @@ export default function ExamQuestionPicker({
             <button
               type="button"
               onClick={() => onChangeSelected([])}
-              className="text-[11px] font-semibold text-rose-700 hover:underline cursor-pointer"
+              className="inline-flex items-center min-h-[44px] px-2 text-xs font-semibold text-rose-700 hover:underline cursor-pointer"
             >
               Kosongkan
             </button>
@@ -222,7 +228,7 @@ export default function ExamQuestionPicker({
           value={groupFilter}
           onChange={(e) => setGroupFilter(e.target.value)}
           aria-label="Filter kelompok soal"
-          className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border cbt-surface text-xs font-medium"
+          className="w-full min-h-[44px] px-3 py-2 rounded-xl border cbt-surface text-xs font-medium"
         >
           <option value={ALL_GROUPS_VALUE}>
             Semua Kelompok ({bankQuestions.length})
@@ -246,13 +252,13 @@ export default function ExamQuestionPicker({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari teks soal..."
             aria-label="Cari teks soal"
-            className="w-full min-h-[40px] pl-8 pr-3 py-1.5 rounded-xl border cbt-surface text-xs"
+            className="w-full min-h-[44px] pl-8 pr-3 py-2 rounded-xl border cbt-surface text-xs"
           />
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {TYPE_CHIPS.map((chip) => {
             const active = typeFilter === chip.value;
             return (
@@ -261,7 +267,7 @@ export default function ExamQuestionPicker({
                 type="button"
                 onClick={() => setTypeFilter(chip.value)}
                 aria-pressed={active}
-                className="min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition"
+                className="min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition"
                 style={
                   active
                     ? {
@@ -286,7 +292,7 @@ export default function ExamQuestionPicker({
               type="button"
               onClick={() => setOnlyMine((v) => !v)}
               aria-pressed={onlyMine}
-              className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
               style={
                 onlyMine
                   ? {
@@ -301,7 +307,7 @@ export default function ExamQuestionPicker({
                     }
               }
             >
-              <UserCheck className="w-3 h-3" aria-hidden="true" />
+              <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Soal Saya</span>
             </button>
           )}
@@ -309,7 +315,7 @@ export default function ExamQuestionPicker({
 
         {/* Pilih Acak Cepat dari Filter Aktif */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex items-center gap-1">
+          <div className="inline-flex items-center gap-1.5">
             <input
               type="number"
               min={1}
@@ -317,16 +323,16 @@ export default function ExamQuestionPicker({
               value={randomPickCount}
               onChange={(e) => setRandomPickCount(e.target.value)}
               aria-label="Jumlah soal acak untuk ditambahkan"
-              className="w-14 min-h-[34px] px-2 py-1 rounded-lg border cbt-surface text-xs text-center"
+              className="w-16 min-h-[44px] px-2 py-2 rounded-xl border cbt-surface text-xs text-center"
             />
             <button
               type="button"
               onClick={handleRandomPickFromFiltered}
               disabled={unselectedInFiltered === 0}
-              className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg cbt-surface-subtle border text-[11px] font-semibold cursor-pointer disabled:opacity-45 hover:opacity-90"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl cbt-surface-subtle border text-xs font-semibold cursor-pointer disabled:opacity-45 hover:opacity-90"
               title="Tambahkan sejumlah soal secara acak dari kelompok/filter yang tampil"
             >
-              <Shuffle className="w-3 h-3" aria-hidden="true" />
+              <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
               <span>+Ambil Acak</span>
             </button>
           </div>
@@ -335,7 +341,7 @@ export default function ExamQuestionPicker({
             <button
               type="button"
               onClick={() => toggleEntireBucket(filtered)}
-              className="text-[11px] font-semibold hover:underline cursor-pointer px-1"
+              className="inline-flex items-center min-h-[44px] px-2 text-xs font-semibold hover:underline cursor-pointer"
               style={{ color: "var(--cbt-accent)" }}
             >
               {allFilteredSelected
@@ -348,100 +354,122 @@ export default function ExamQuestionPicker({
 
       {/* Daftar Accordion per Kelompok Soal */}
       <div className="max-h-72 overflow-y-auto border rounded-xl divide-y divide-slate-200/80 cbt-surface">
-        {grouped.map((bucket) => {
-          const expanded = isGroupExpanded(bucket.groupLabel);
-          const chosenInBucket = bucket.questions.filter((q) =>
-            selectedSet.has(q.id)
-          ).length;
-          const allBucketChosen =
-            bucket.questions.length > 0 &&
-            chosenInBucket === bucket.questions.length;
-
-          return (
-            <div key={bucket.groupLabel}>
-              <div className="sticky top-0 z-10 cbt-surface-subtle px-3 py-2 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => toggleGroupOpen(bucket.groupLabel)}
-                  aria-expanded={expanded}
-                  className="flex items-center gap-2 min-w-0 flex-1 text-left text-xs font-bold cursor-pointer"
-                >
-                  {expanded ? (
-                    <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  )}
-                  <Folder
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ color: "var(--cbt-accent)" }}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">{bucket.groupLabel}</span>
-                  <span
-                    className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md cbt-surface border shrink-0"
-                    style={{ color: "var(--cbt-muted)" }}
-                  >
-                    {chosenInBucket}/{bucket.questions.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleEntireBucket(bucket.questions)}
-                  className="text-[11px] font-semibold px-2 py-1 rounded-lg cbt-surface border hover:opacity-90 shrink-0 cursor-pointer"
-                  style={{ color: "var(--cbt-accent)" }}
-                >
-                  {allBucketChosen ? "Batal Folder" : "Pilih Folder"}
-                </button>
-              </div>
-
-              {expanded && (
-                <div className="divide-y divide-slate-100">
-                  {bucket.questions.map((q, idx) => (
-                    <label
-                      key={q.id}
-                      className="flex items-start gap-2.5 px-3 py-2 text-xs hover:bg-slate-50/90 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 w-4 h-4 rounded shrink-0"
-                        checked={selectedSet.has(q.id)}
-                        onChange={() => toggleSingle(q.id)}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <span
-                          className="font-semibold mr-1.5"
-                          style={{ color: "var(--cbt-accent)" }}
-                        >
-                          [{questionTypeLabel(q.tipe)}]
-                        </span>
-                        <span
-                          className="text-[11px] mr-1.5"
-                          style={{ color: "var(--cbt-muted)" }}
-                        >
-                          (Bobot {q.bobot})
-                        </span>
-                        <span className="line-clamp-2">
-                          {idx + 1}. {q.teks}
-                        </span>
-                      </div>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-
-        {grouped.length === 0 && (
-          <div
-            className="p-6 text-center text-xs"
-            style={{ color: "var(--cbt-muted)" }}
-          >
-            {bankQuestions.length === 0
-              ? "Belum ada soal di bank soal mapel ini."
-              : "Tidak ada soal yang cocok dengan filter pencarian."}
+        {loadError ? (
+          <div role="alert" className="p-6 text-center space-y-2.5">
+            <AlertCircle
+              className="w-6 h-6 text-rose-600 mx-auto"
+              aria-hidden="true"
+            />
+            <p className="text-xs font-semibold text-rose-800">{loadError}</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl cbt-surface-subtle border text-xs font-semibold cursor-pointer hover:opacity-90"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Coba Lagi</span>
+              </button>
+            )}
           </div>
+        ) : (
+          <>
+            {grouped.map((bucket) => {
+              const expanded = isGroupExpanded(bucket.groupLabel);
+              const chosenInBucket = bucket.questions.filter((q) =>
+                selectedSet.has(q.id)
+              ).length;
+              const allBucketChosen =
+                bucket.questions.length > 0 &&
+                chosenInBucket === bucket.questions.length;
+
+              return (
+                <div key={bucket.groupLabel}>
+                  <div className="sticky top-0 z-10 cbt-surface-subtle px-2.5 py-1 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroupOpen(bucket.groupLabel)}
+                      aria-expanded={expanded}
+                      className="flex items-center gap-2 min-w-0 min-h-[44px] flex-1 text-left text-xs font-bold cursor-pointer"
+                    >
+                      {expanded ? (
+                        <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                      <Folder
+                        className="w-3.5 h-3.5 shrink-0"
+                        style={{ color: "var(--cbt-accent)" }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{bucket.groupLabel}</span>
+                      <span
+                        className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md cbt-surface border shrink-0"
+                        style={{ color: "var(--cbt-muted)" }}
+                      >
+                        {chosenInBucket}/{bucket.questions.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleEntireBucket(bucket.questions)}
+                      className="inline-flex items-center min-h-[44px] text-xs font-semibold px-3 py-1.5 rounded-xl cbt-surface border hover:opacity-90 shrink-0 cursor-pointer"
+                      style={{ color: "var(--cbt-accent)" }}
+                    >
+                      {allBucketChosen ? "Batal Folder" : "Pilih Folder"}
+                    </button>
+                  </div>
+
+                  {expanded && (
+                    <div className="divide-y divide-slate-100">
+                      {bucket.questions.map((q, idx) => (
+                        <label
+                          key={q.id}
+                          className="flex items-start gap-2.5 min-h-[44px] px-3 py-2.5 text-xs hover:bg-slate-50/90 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 w-4 h-4 rounded shrink-0"
+                            checked={selectedSet.has(q.id)}
+                            onChange={() => toggleSingle(q.id)}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <span
+                              className="font-semibold mr-1.5"
+                              style={{ color: "var(--cbt-accent)" }}
+                            >
+                              [{questionTypeLabel(q.tipe)}]
+                            </span>
+                            <span
+                              className="text-[11px] mr-1.5"
+                              style={{ color: "var(--cbt-muted)" }}
+                            >
+                              (Bobot {q.bobot})
+                            </span>
+                            <span className="line-clamp-2">
+                              {idx + 1}. {q.teks}
+                            </span>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {grouped.length === 0 && (
+              <div
+                className="p-6 text-center text-xs"
+                style={{ color: "var(--cbt-muted)" }}
+              >
+                {bankQuestions.length === 0
+                  ? "Belum ada soal di bank soal mapel ini."
+                  : "Tidak ada soal yang cocok dengan filter pencarian."}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
