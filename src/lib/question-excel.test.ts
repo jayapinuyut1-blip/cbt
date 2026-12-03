@@ -94,5 +94,15 @@ describe("question-excel helpers", () => {
     expect(rows[0].Kunci).toBe("B");
     expect(rows[0].Opsi_B).toBe("Benar");
     expect(rows[1].Pasangan).toBe("A=1|B=2");
+
+    const parsedWithGroup = parseExcelQuestionRows([
+      {
+        Kelompok: "Kelas X - Bab 1",
+        Tipe: "essay",
+        Pertanyaan: "Jelaskan K3LH.",
+        Bobot: 5,
+      },
+    ]);
+    expect(parsedWithGroup[0].kelompok).toBe("Kelas X - Bab 1");
   });
 });

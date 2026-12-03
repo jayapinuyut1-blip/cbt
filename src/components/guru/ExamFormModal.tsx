@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { generateExamToken } from "@/lib/auth-utils";
-import { questionTypeLabel } from "@/lib/format";
 import ExamWeightPanel from "@/components/ExamWeightPanel";
+import ExamQuestionPicker from "@/components/guru/ExamQuestionPicker";
 import ExamScheduleSection from "@/components/guru/ExamScheduleSection";
 import {
   computeComposition,
@@ -198,7 +198,7 @@ export default function ExamFormModal({
     }
     supabase
       .from("questions")
-      .select("id, tipe, teks, bobot, subject_id, guru_id, gambar, created_at")
+      .select("*")
       .eq("subject_id", Number(subjectId))
       .order("id")
       .then(({ data }) => setBankQuestions((data || []) as Question[]));
@@ -249,12 +249,6 @@ export default function ExamFormModal({
     } else {
       setSelectedClassIds((prev) => Array.from(new Set([...prev, ...matched])));
     }
-  }
-
-  function toggleQuestion(qid: number) {
-    setSelectedQuestionIds((prev) =>
-      prev.includes(qid) ? prev.filter((id) => id !== qid) : [...prev, qid]
-    );
   }
 
   const parsedTypeWeights = useMemo(
@@ -748,74 +742,33 @@ export default function ExamFormModal({
             </div>
 
             {sourceMode === "acak" ? (
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-700">
                   Jumlah soal acak yang diambil untuk tiap siswa (maks{" "}
                   {bankQuestions.length})
                 </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={Math.max(1, bankQuestions.length)}
-                  value={jumlahSoalAcak}
-                  onChange={(e) => setJumlahSoalAcak(e.target.value)}
-                  className="w-40 px-3 py-2 rounded-lg border border-slate-300 text-sm"
-                />
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, bankQuestions.length)}
+                    value={jumlahSoalAcak}
+                    onChange={(e) => setJumlahSoalAcak(e.target.value)}
+                    className="w-40 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  />
+                  <span className="text-xs text-slate-500">
+                    Tips: Untuk mengambil soal acak hanya dari kelompok/bab tertentu, gunakan tab{" "}
+                    <strong>Pilih Manual</strong> lalu klik tombol <strong>+Ambil Acak</strong> per folder.
+                  </span>
+                </div>
               </div>
             ) : (
-              <div className="space-y-2">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">
-                    Centang soal yang dimasukkan ke ujian ini:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelectedQuestionIds(
-                        selectedQuestionIds.length === bankQuestions.length
-                          ? []
-                          : bankQuestions.map((q) => q.id)
-                      )
-                    }
-                    className="text-blue-600 hover:underline cursor-pointer"
-                  >
-                    {selectedQuestionIds.length === bankQuestions.length
-                      ? "Batal Pilih Semua"
-                      : "Pilih Semua"}
-                  </button>
-                </div>
-                <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
-                  {bankQuestions.map((q, idx) => (
-                    <label
-                      key={q.id}
-                      className="flex items-start gap-2.5 p-2.5 text-xs hover:bg-slate-50 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={selectedQuestionIds.includes(q.id)}
-                        onChange={() => toggleQuestion(q.id)}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <span className="font-semibold text-blue-700 mr-1.5">
-                          [{questionTypeLabel(q.tipe)}]
-                        </span>
-                        <span className="text-[11px] text-slate-500 mr-1.5">
-                          (Bobot {q.bobot})
-                        </span>
-                        <span className="text-slate-800 line-clamp-2">
-                          {idx + 1}. {q.teks}
-                        </span>
-                      </div>
-                    </label>
-                  ))}
-                  {bankQuestions.length === 0 && (
-                    <div className="p-4 text-center text-slate-400 text-xs">
-                      Belum ada soal di bank soal mapel ini.
-                    </div>
-                  )}
-                </div>
-              </div>
+              <ExamQuestionPicker
+                bankQuestions={bankQuestions}
+                selectedQuestionIds={selectedQuestionIds}
+                userId={userId}
+                onChangeSelected={setSelectedQuestionIds}
+              />
             )}
 
             <ExamWeightPanel

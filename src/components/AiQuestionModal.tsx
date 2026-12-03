@@ -18,6 +18,11 @@ import {
   parsePastedAiJson,
   type BatchQueueItem,
 } from "@/lib/ai-question-utils";
+import {
+  DEFAULT_QUESTION_GROUP,
+  isMissingKelompokColumnError,
+  normalizeQuestionGroup,
+} from "@/lib/question-groups";
 import AiQuestionPreview from "@/components/guru/AiQuestionPreview";
 import type { Subject } from "@/types/cbt";
 import type { GeneratedQuestion } from "@/app/api/guru/generate-questions/route";
@@ -42,12 +47,16 @@ export default function AiQuestionModal({
   initialSubjectId,
   allowedSubjects,
   userId,
+  defaultGroup = "",
+  existingGroups = [],
   onClose,
   onSaved,
 }: {
   initialSubjectId: number;
   allowedSubjects: Subject[];
   userId: string | null;
+  defaultGroup?: string;
+  existingGroups?: string[];
   onClose: () => void;
   onSaved: (savedSubjectId: number) => void;
 }) {
@@ -56,6 +65,7 @@ export default function AiQuestionModal({
   const [activeSubjectId, setActiveSubjectId] =
     useState<number>(initialSubjectId);
   const [grade, setGrade] = useState<GradeOption>("X");
+  const [targetGroup, setTargetGroup] = useState(defaultGroup);
   const [selectedCpIds, setSelectedCpIds] = useState<string[]>([]);
   const [topic, setTopic] = useState("");
   const [showCustomTopic, setShowCustomTopic] = useState(false);
@@ -279,21 +289,53 @@ export default function AiQuestionModal({
     setSaving(true);
     setError("");
     try {
+      const autoLabel =
+        normalizeQuestionGroup(targetGroup) ??
+        normalizeQuestionGroup(
+          topic.trim()
+            ? `Kelas ${grade} - ${topic.trim().slice(0, 40)}`
+            : selectedCps[0]?.elemen
+            ? `Kelas ${grade} - ${selectedCps[0].elemen.slice(0, 40)}`
+            : `Kelas ${grade}`
+        );
+
       let savedCount = 0;
+      let skippedKelompok = false;
       for (const q of results) {
-        const { data: qRow, error: qErr } = await supabase
+        const baseInsert = {
+          subject_id: activeSubjectId,
+          guru_id: userId,
+          tipe: q.tipe,
+          teks: q.teks.trim(),
+          bobot: Number(q.bobot) || 1,
+        };
+
+        const insertPayload: Record<string, unknown> =
+          !skippedKelompok && autoLabel
+            ? { ...baseInsert, kelompok: autoLabel }
+            : baseInsert;
+
+        let insertRes = await supabase
           .from("questions")
-          .insert({
-            subject_id: activeSubjectId,
-            guru_id: userId,
-            tipe: q.tipe,
-            teks: q.teks.trim(),
-            bobot: Number(q.bobot) || 1,
-          })
+          .insert(insertPayload)
           .select("id")
           .single();
 
-        if (qErr || !qRow) continue;
+        if (
+          insertRes.error &&
+          !skippedKelompok &&
+          isMissingKelompokColumnError(insertRes.error)
+        ) {
+          skippedKelompok = true;
+          insertRes = await supabase
+            .from("questions")
+            .insert(baseInsert)
+            .select("id")
+            .single();
+        }
+
+        const qRow = insertRes.data;
+        if (insertRes.error || !qRow) continue;
 
         const optsInsert: Array<{
           question_id: number;
@@ -477,7 +519,7 @@ export default function AiQuestionModal({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
               <BookOpenCheck className="w-4 h-4 text-purple-600" />
-              Capaian Pembelajaran (CP) — {activeSubjectName} (
+              Capaian Pembelajaran (CP) - {activeSubjectName} (
               {GRADE_LABELS[grade].label})
             </label>
             {availableCps.length > 0 && (
@@ -775,6 +817,34 @@ export default function AiQuestionModal({
         {error && (
           <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm">
             {error}
+          </div>
+        )}
+
+        {results.length > 0 && (
+          <div className="p-3 rounded-xl cbt-surface-subtle border flex flex-col sm:flex-row sm:items-center gap-2">
+            <label
+              htmlFor="ai-target-group"
+              className="text-xs font-bold shrink-0"
+            >
+              Simpan ke Kelompok:
+            </label>
+            <input
+              id="ai-target-group"
+              type="text"
+              list="ai-group-suggestions"
+              value={targetGroup}
+              onChange={(e) => setTargetGroup(e.target.value)}
+              placeholder={`Otomatis: Kelas ${grade} - ${
+                topic.trim() || selectedCps[0]?.elemen || "Materi AI"
+              }`}
+              className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg border cbt-surface text-xs"
+            />
+            <datalist id="ai-group-suggestions">
+              {existingGroups.map((g) => (
+                <option key={g} value={g} />
+              ))}
+              <option value={DEFAULT_QUESTION_GROUP} />
+            </datalist>
           </div>
         )}
 

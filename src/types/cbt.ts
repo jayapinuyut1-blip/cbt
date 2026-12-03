@@ -60,6 +60,7 @@ export interface Question {
   id: number;
   subject_id: number;
   guru_id: string | null;
+  kelompok?: string | null;
   tipe: QuestionType;
   teks: string;
   gambar: string | null;

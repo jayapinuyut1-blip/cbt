@@ -12,10 +12,12 @@ export interface ParsedExcelQuestion {
   tipe: QuestionType;
   teks: string;
   bobot: number;
+  kelompok?: string | null;
   options: ParsedExcelOption[];
 }
 
 export interface ExcelQuestionRow {
+  Kelompok?: string;
   Tipe: string;
   Pertanyaan: string;
   Bobot: number;
@@ -33,6 +35,7 @@ const LETTERS = ["A", "B", "C", "D", "E"] as const;
 export function buildQuestionTemplateWorkbook(): XLSX.WorkBook {
   const sample: ExcelQuestionRow[] = [
     {
+      Kelompok: "Kelas X - Bab 1",
       Tipe: "pg",
       Pertanyaan: "Apa tujuan utama pengolahan tanah sebelum penanaman?",
       Bobot: 1,
@@ -45,6 +48,7 @@ export function buildQuestionTemplateWorkbook(): XLSX.WorkBook {
       Pasangan: "",
     },
     {
+      Kelompok: "Kelas X - Bab 1",
       Tipe: "pg",
       Pertanyaan:
         "Teknik pembiakan vegetatif dengan menyambung pucuk batang atas dan batang bawah disebut...",
@@ -58,6 +62,7 @@ export function buildQuestionTemplateWorkbook(): XLSX.WorkBook {
       Pasangan: "",
     },
     {
+      Kelompok: "Kelas X - Bab 2",
       Tipe: "isian",
       Pertanyaan:
         "Proses pembuatan makanan pada tumbuhan dengan bantuan cahaya matahari disebut...",
@@ -71,6 +76,7 @@ export function buildQuestionTemplateWorkbook(): XLSX.WorkBook {
       Pasangan: "",
     },
     {
+      Kelompok: "Kelas X - Bab 2",
       Tipe: "jodoh",
       Pertanyaan: "Pasangkan jenis pupuk berikut dengan unsur hara utamanya:",
       Bobot: 3,
@@ -83,6 +89,7 @@ export function buildQuestionTemplateWorkbook(): XLSX.WorkBook {
       Pasangan: "Urea=Nitrogen|SP-36=Fosfor|KCl=Kalium",
     },
     {
+      Kelompok: "Kelas X - PAS Ganjil",
       Tipe: "essay",
       Pertanyaan:
         "Jelaskan langkah-langkah penyemaian benih tanaman hortikultura yang baik!",
@@ -99,6 +106,7 @@ export function buildQuestionTemplateWorkbook(): XLSX.WorkBook {
 
   const ws = XLSX.utils.json_to_sheet(sample);
   ws["!cols"] = [
+    { wch: 22 },
     { wch: 10 },
     { wch: 52 },
     { wch: 8 },
@@ -112,6 +120,11 @@ export function buildQuestionTemplateWorkbook(): XLSX.WorkBook {
   ];
 
   const guide = [
+    {
+      Kolom: "Kelompok",
+      Keterangan:
+        "Opsional. Nama folder/bab/paket soal (contoh: Kelas X - Bab 1, PAS Ganjil). Kosongkan jika masuk kelompok Umum.",
+    },
     {
       Kolom: "Tipe",
       Keterangan:
@@ -160,9 +173,11 @@ export function buildQuestionTemplateWorkbook(): XLSX.WorkBook {
 export function questionsToExcelRows(questions: Question[]): ExcelQuestionRow[] {
   return questions.map((q) => {
     const opts = q.question_options || [];
+    const kelompokVal = q.kelompok?.trim() || "";
     if (q.tipe === "pg") {
       const kunciIdx = opts.findIndex((o) => o.benar);
       return {
+        Kelompok: kelompokVal,
         Tipe: "pg",
         Pertanyaan: q.teks,
         Bobot: q.bobot,
@@ -177,6 +192,7 @@ export function questionsToExcelRows(questions: Question[]): ExcelQuestionRow[] 
     }
     if (q.tipe === "isian") {
       return {
+        Kelompok: kelompokVal,
         Tipe: "isian",
         Pertanyaan: q.teks,
         Bobot: q.bobot,
@@ -191,6 +207,7 @@ export function questionsToExcelRows(questions: Question[]): ExcelQuestionRow[] 
     }
     if (q.tipe === "jodoh") {
       return {
+        Kelompok: kelompokVal,
         Tipe: "jodoh",
         Pertanyaan: q.teks,
         Bobot: q.bobot,
@@ -204,6 +221,7 @@ export function questionsToExcelRows(questions: Question[]): ExcelQuestionRow[] 
       };
     }
     return {
+      Kelompok: kelompokVal,
       Tipe: "essay",
       Pertanyaan: q.teks,
       Bobot: q.bobot,
@@ -290,10 +308,15 @@ export function parseExcelQuestionRows(
       });
     }
 
+    const rawKelompok = String(
+      r.Kelompok ?? r.kelompok ?? r.Folder ?? r.folder ?? ""
+    ).trim();
+
     result.push({
       tipe: rawTipe,
       teks: pertanyaan,
       bobot: qBobot,
+      ...(rawKelompok ? { kelompok: rawKelompok } : {}),
       options,
     });
   }

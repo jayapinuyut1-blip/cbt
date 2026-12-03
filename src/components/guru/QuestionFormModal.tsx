@@ -9,6 +9,11 @@ import {
   normalizePastedPlainText,
   type MathSnippet,
 } from "@/lib/math-format";
+import {
+  DEFAULT_QUESTION_GROUP,
+  isMissingKelompokColumnError,
+  normalizeQuestionGroup,
+} from "@/lib/question-groups";
 import MathText from "@/components/MathText";
 import MathToolbar from "@/components/guru/MathToolbar";
 import type { Question, QuestionType } from "@/types/cbt";
@@ -74,6 +79,8 @@ interface QuestionFormModalProps {
   editingQuestion: Question | null;
   subjectId: number;
   userId: string | null;
+  defaultGroup?: string;
+  existingGroups?: string[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -82,11 +89,16 @@ export default function QuestionFormModal({
   editingQuestion,
   subjectId,
   userId,
+  defaultGroup = "",
+  existingGroups = [],
   onClose,
   onSaved,
 }: QuestionFormModalProps) {
   const supabase = createClient();
   const [tipe, setTipe] = useState<QuestionType>(editingQuestion?.tipe || "pg");
+  const [kelompok, setKelompok] = useState(
+    editingQuestion ? editingQuestion.kelompok || "" : defaultGroup
+  );
   const [teks, setTeks] = useState(editingQuestion?.teks || "");
   const [bobot, setBobot] = useState(
     editingQuestion ? String(editingQuestion.bobot) : "1"
@@ -397,38 +409,61 @@ export default function QuestionFormModal({
     setSaving(true);
     try {
       const editingId = editingQuestion?.id ?? null;
+      const normalizedGroup = normalizeQuestionGroup(kelompok);
       let qId = editingId;
       if (editingId) {
-        const { error } = await supabase
+        const baseUpdate = {
+          tipe,
+          teks: teks.trim(),
+          gambar: gambar.trim() || null,
+          bobot: Number(bobot) || 1,
+          updated_at: new Date().toISOString(),
+        };
+        let { error } = await supabase
           .from("questions")
-          .update({
-            tipe,
-            teks: teks.trim(),
-            gambar: gambar.trim() || null,
-            bobot: Number(bobot) || 1,
-            updated_at: new Date().toISOString(),
-          })
+          .update({ ...baseUpdate, kelompok: normalizedGroup })
           .eq("id", editingId);
+        if (error && isMissingKelompokColumnError(error)) {
+          const retry = await supabase
+            .from("questions")
+            .update(baseUpdate)
+            .eq("id", editingId);
+          error = retry.error;
+        }
         if (error) throw error;
         await supabase
           .from("question_options")
           .delete()
           .eq("question_id", editingId);
       } else {
-        const { data, error } = await supabase
+        const baseInsert = {
+          subject_id: subjectId,
+          guru_id: userId,
+          tipe,
+          teks: teks.trim(),
+          gambar: gambar.trim() || null,
+          bobot: Number(bobot) || 1,
+        };
+        const insertPayload: Record<string, unknown> = normalizedGroup
+          ? { ...baseInsert, kelompok: normalizedGroup }
+          : baseInsert;
+
+        let insertRes = await supabase
           .from("questions")
-          .insert({
-            subject_id: subjectId,
-            guru_id: userId,
-            tipe,
-            teks: teks.trim(),
-            gambar: gambar.trim() || null,
-            bobot: Number(bobot) || 1,
-          })
+          .insert(insertPayload)
           .select("id")
           .single();
-        if (error || !data) throw error || new Error("Gagal simpan soal");
-        qId = data.id;
+        if (insertRes.error && isMissingKelompokColumnError(insertRes.error)) {
+          insertRes = await supabase
+            .from("questions")
+            .insert(baseInsert)
+            .select("id")
+            .single();
+        }
+        if (insertRes.error || !insertRes.data) {
+          throw insertRes.error || new Error("Gagal simpan soal");
+        }
+        qId = insertRes.data.id;
       }
 
       if (cleanOpts.length > 0 && qId) {
@@ -465,7 +500,7 @@ export default function QuestionFormModal({
         </div>
 
         <form onSubmit={handleSaveQuestion} className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Tipe Soal
@@ -482,6 +517,25 @@ export default function QuestionFormModal({
                 <option value="jodoh">Menjodohkan</option>
                 <option value="essay">Essay</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Kelompok / Folder
+              </label>
+              <input
+                type="text"
+                list="question-form-groups"
+                value={kelompok}
+                onChange={(e) => setKelompok(e.target.value)}
+                placeholder="Misal: Kelas X - Bab 1"
+                className="w-full min-h-[40px] px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+              <datalist id="question-form-groups">
+                {existingGroups.map((g) => (
+                  <option key={g} value={g} />
+                ))}
+                <option value={DEFAULT_QUESTION_GROUP} />
+              </datalist>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
